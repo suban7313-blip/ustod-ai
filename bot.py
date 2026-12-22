@@ -1,4 +1,6 @@
 import os
+import json
+import random
 import base64
 import asyncio
 import logging
@@ -34,13 +36,13 @@ client = AsyncOpenAI(
 
 user_cache = {}
 user_state = {}      # 'feedback' | 'wait_receipt' | None
-selected_plan = {}   # uid -> days (7, 30, 365)
+pending_pay = {}     # uid -> {"days": int, "code": str, "amount": int}
 daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
 
 PLANS = {
-    7: {"price": "199 ₽", "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
-    30: {"price": "349 ₽", "label_ru": "🔥 30 дней (Сессия) — 349 ₽", "label_tj": "🔥 30 рӯз (Сессия) — 349 ₽", "label_uz": "🔥 30 kun (Sessiya) — 349 ₽", "label_en": "🔥 30 days (Exam) — 349 ₽", "label_zh": "🔥 30天 (考试季) — 349 ₽"},
-    365: {"price": "1 490 ₽", "label_ru": "👑 1 год (2 сессии) — 1 490 ₽", "label_tj": "👑 1 сол (2 сессия) — 1 490 ₽", "label_uz": "👑 1 yil (2 sessiya) — 1 490 ₽", "label_en": "👑 1 year (2 Semesters) — 1 490 ₽", "label_zh": "👑 1年 (全年两学期) — 1 490 ₽"}
+    7: {"amount": 199, "price": "199 ₽", "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
+    30: {"amount": 349, "price": "349 ₽", "label_ru": "🔥 30 дней (Сессия) — 349 ₽", "label_tj": "🔥 30 рӯз (Сессия) — 349 ₽", "label_uz": "🔥 30 kun (Sessiya) — 349 ₽", "label_en": "🔥 30 days (Exam) — 349 ₽", "label_zh": "🔥 30天 (考试季) — 349 ₽"},
+    365: {"amount": 1490, "price": "1 490 ₽", "label_ru": "👑 1 год (2 сессии) — 1 490 ₽", "label_tj": "👑 1 сол (2 сессия) — 1 490 ₽", "label_uz": "👑 1 yil (2 sessiya) — 1 490 ₽", "label_en": "👑 1 year (2 Semesters) — 1 490 ₽", "label_zh": "👑 1年 (全年两学期) — 1 490 ₽"}
 }
 
 LANG_NAMES = {
@@ -73,6 +75,8 @@ UI = {
         "fac_law": "⚖️ Право и экономика",
         "fac_hum": "📚 Гуманитарные и языки",
         "photo_wait": "🔍 Читаю скриншот и готовлю разбор...",
+        "receipt_checking": "🔍 Проверяю чек автоматически...",
+        "receipt_duplicate": "⛔ <b>Этот чек уже был использован ранее!</b>\nПовторная отправка одного и того же скриншота запрещена. Совершите новый перевод со своим кодом.",
         "free_left_msg": "\n\n<i>🎁 Осталось бесплатных разборов: {n} из 3</i>",
         "daily_cap": "⏳ Достигнут дневной лимит PRO ({n} разборов в сутки). Новый лимит откроется завтра!",
         "wish_prompt": "✍️ Напиши одним сообщением, что стоит <b>добавить или убрать</b> в Устод-AI (или отправь «Отмена»):",
@@ -91,11 +95,13 @@ UI = {
             "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
             "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n"
             "👤 <b>Получатель:</b> {recipient}\n\n"
-            "2️⃣ Сразу отправьте сюда <b>скриншот или фото чека</b>:"
+            "2️⃣ ⚠️ <b>ОБЯЗАТЕЛЬНО</b> в комментарии/сообщении к переводу укажите ваш код: <code>{code}</code>\n"
+            "<i>(Это нужно для мгновенной автоматической активации и защиты от повторных чеков)</i>\n\n"
+            "3️⃣ Отправьте сюда <b>скриншот чека</b>, где видна сумма, дата и код <code>{code}</code>:"
         ),
-        "receipt_sent": "⏳ Чек отправлен на проверку! Обычно активация занимает 1–5 минут.",
+        "receipt_sent": "⏳ Чек передан на ручную проверку (код не распознан автоматически). Активация займёт 1–5 минут.",
         "pro_activated": "🎉 <b>Тариф Устод-AI PRO активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты и тесты!",
-        "pro_rejected": "❌ Оплата по чеку не подтверждена. Проверь перевод и отправь корректный скриншот.",
+        "pro_rejected": "❌ Оплата по чеку не подтверждена или доступ отозван. Проверь перевод и отправь корректный скриншот.",
         "err": "⚠️ Не удалось распознать изображение. Попробуй обрезать скриншот поближе к тексту вопроса и отправить снова!"
     },
     "tj": {
@@ -119,8 +125,10 @@ UI = {
         "fac_law": "⚖️ Ҳуқуқ ва иқтисод",
         "fac_hum": "📚 Илмҳои гуманитарӣ ва забонҳо",
         "photo_wait": "🔍 Аксро мехонам...",
+        "receipt_checking": "🔍 Чекро ба таври худкор месанҷам...",
+        "receipt_duplicate": "⛔ <b>Ин чек аллакай истифода шудааст!</b>\nИстифодаи дубораи як скриншот манъ аст.",
         "free_left_msg": "\n\n<i>🎁 Ҳаллҳои ройгони боқимонда: {n} аз 3</i>",
-        "daily_cap": "⏳ Лимити рӯзонаи PRO ({n} ҳал дар як шабонарӯз) ба охир расид. Пагоҳ дубора фаъол мешавад!",
+        "daily_cap": "⏳ Лимити рӯзонаи PRO ({n} ҳал дар як шабонарӯз) ба охир расид.",
         "wish_prompt": "✍️ Бо як паём навис, ки дар Устод-AI чӣ бояд <b>илова ё хориҷ</b> карда шавад:",
         "wish_thanks": "✅ Ташаккур! Пешниҳоди ту ба созандаи бот фиристода шуд.",
         "paywall": (
@@ -137,7 +145,8 @@ UI = {
             "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
             "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n"
             "👤 <b>Қабулкунанда:</b> {recipient}\n\n"
-            "2️⃣ Ҳозир ба ин ҷо <b>скриншот ё акси чекро</b> фиристед:"
+            "2️⃣ ⚠️ <b>ҲАТМАН</b> дар шарҳи интиқол рамзи худро нависед: <code>{code}</code>\n\n"
+            "3️⃣ <b>Скриншоти чекро</b> ба ин ҷо фиристед:"
         ),
         "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
         "pro_activated": "🎉 <b>Таърифаи Устод-AI PRO барои {days} рӯз фаъол шуд!</b>",
@@ -165,8 +174,10 @@ UI = {
         "fac_law": "⚖️ Huquq va iqtisodiyot",
         "fac_hum": "📚 Gumanitar fanlar va tillar",
         "photo_wait": "🔍 Rasmni o'qiyapman...",
+        "receipt_checking": "🔍 Chek avtomatik tekshirilmoqda...",
+        "receipt_duplicate": "⛔ <b>Bu chek avval ishlatilgan!</b>\nBir xil skrinshotni qayta yuborish taqiqlangan.",
         "free_left_msg": "\n\n<i>🎁 Qolgan bepul yechimlar: {n} / 3</i>",
-        "daily_cap": "⏳ Kunlik PRO limiti ({n} ta yechim) tugadi. Ertaga yangilanadi!",
+        "daily_cap": "⏳ Kunlik PRO limiti ({n} ta yechim) tugadi.",
         "wish_prompt": "✍️ Ustod-AI ga nima <b>qo'shish yoki olib tashlash</b> kerakligini yozing:",
         "wish_thanks": "✅ Rahmat! Taklifingiz bot yaratuvchisiga yuborildi.",
         "paywall": (
@@ -183,7 +194,8 @@ UI = {
             "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
             "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n"
             "👤 <b>Qabul qiluvchi:</b> {recipient}\n\n"
-            "2️⃣ Shu yerga <b>chek skrinshotini</b> yuboring:"
+            "2️⃣ ⚠️ <b>ALBATTA</b> o'tkazma izohiga kodingizni yozing: <code>{code}</code>\n\n"
+            "3️⃣ <b>Chek skrinshotini</b> shu yerga yuboring:"
         ),
         "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
         "pro_activated": "🎉 <b>Ustod-AI PRO tarifi {days} kunga faollashtirildi!</b>",
@@ -211,8 +223,10 @@ UI = {
         "fac_law": "⚖️ Law & Economics",
         "fac_hum": "📚 Humanities & Languages",
         "photo_wait": "🔍 Reading image...",
+        "receipt_checking": "🔍 Verifying receipt automatically...",
+        "receipt_duplicate": "⛔ <b>This receipt has already been used!</b>\nReusing the same screenshot is not allowed.",
         "free_left_msg": "\n\n<i>🎁 Free solutions left: {n} of 3</i>",
-        "daily_cap": "⏳ Daily PRO limit ({n} solutions/day) reached. Resets tomorrow!",
+        "daily_cap": "⏳ Daily PRO limit ({n} solutions/day) reached.",
         "wish_prompt": "✍️ Write what we should <b>add or remove</b> in Ustod-AI:",
         "wish_thanks": "✅ Thank you! Your feedback has been sent to the creator.",
         "paywall": (
@@ -229,9 +243,10 @@ UI = {
             "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
             "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n"
             "👤 <b>Recipient:</b> Babakhanov S. S. ({recipient})\n\n"
-            "2️⃣ Send your <b>payment receipt screenshot</b> right here:"
+            "2️⃣ ⚠️ <b>REQUIRED:</b> Include your code in the transfer comment: <code>{code}</code>\n\n"
+            "3️⃣ Send your <b>payment receipt screenshot</b> right here:"
         ),
-        "receipt_sent": "⏳ Receipt sent for verification! Activation takes 1–5 minutes.",
+        "receipt_sent": "⏳ Receipt sent for manual review! Activation takes 1–5 minutes.",
         "pro_activated": "🎉 <b>Ustod-AI PRO activated for {days} days!</b>",
         "pro_rejected": "❌ Payment could not be verified. Please send a valid screenshot.",
         "err": "⚠️ Could not read image. Please crop closer to the question text and send again!"
@@ -257,8 +272,10 @@ UI = {
         "fac_law": "⚖️ 法律与经济",
         "fac_hum": "📚 人文与语言",
         "photo_wait": "🔍 正在识别图片...",
+        "receipt_checking": "🔍 正在自动核验付款凭证...",
+        "receipt_duplicate": "⛔ <b>该付款凭证已被使用过！</b>\n禁止重复使用同一张截图。",
         "free_left_msg": "\n\n<i>🎁 剩余免费次数：{n} / 3</i>",
-        "daily_cap": "⏳ 今日 PRO 额度（每日{n}次）已用完，明天自动恢复！",
+        "daily_cap": "⏳ 今日 PRO 额度（每日{n}次）已用完。",
         "wish_prompt": "✍️ 请留言告诉我们希望在 Ustod-AI 中<b>增加或删除</b>什么功能：",
         "wish_thanks": "✅ 谢谢！你的建议已发送给开发者。",
         "paywall": (
@@ -275,9 +292,10 @@ UI = {
             "🟢 <b>Sberbank（储蓄银行）：</b> <code>{sber}</code>\n"
             "🔵 <b>Ozon Bank：</b> <code>{ozon}</code>\n"
             "👤 <b>收款人：</b> {recipient}\n\n"
-            "2️⃣ 请直接在此发送<b>付款截图</b>："
+            "2️⃣ ⚠️ <b>必填：</b>请在转账附言中填写您的验证码：<code>{code}</code>\n\n"
+            "3️⃣ 请直接在此发送<b>付款截图</b>："
         ),
-        "receipt_sent": "⏳ 凭证已提交审核！通常1–5分钟内开通。",
+        "receipt_sent": "⏳ 凭证已提交人工审核！通常1–5分钟内开通。",
         "pro_activated": "🎉 <b>Ustod-AI PRO 套餐已开通 {days} 天！</b>",
         "pro_rejected": "❌ 付款未通过核验，请发送正确的转账截图。",
         "err": "⚠️ 无法识别图片，请将题目文字裁剪清晰后重新发送！"
@@ -356,6 +374,76 @@ async def save_feedback(uid: int, username: str, lang: str, text: str):
     except Exception as e:
         logging.error(f"Feedback save err: {e}")
 
+async def is_receipt_duplicate(file_uid: str, fingerprint: str) -> bool:
+    if not SUPABASE_KEY.strip():
+        return False
+    base = SUPABASE_URL.rstrip("/")
+    try:
+        async with aiohttp.ClientSession() as s:
+            u1 = f"{base}/rest/v1/used_receipts?file_unique_id=eq.{file_uid}&select=id"
+            async with s.get(u1, headers=sb_headers(), timeout=6) as r1:
+                if r1.status == 200 and len(await r1.json()) > 0:
+                    return True
+            if fingerprint:
+                u2 = f"{base}/rest/v1/used_receipts?receipt_fingerprint=eq.{fingerprint}&select=id"
+                async with s.get(u2, headers=sb_headers(), timeout=6) as r2:
+                    if r2.status == 200 and len(await r2.json()) > 0:
+                        return True
+    except Exception as e:
+        logging.error(f"Dup check err: {e}")
+    return False
+
+async def register_receipt(uid: int, file_uid: str, fingerprint: str, days: int, amount: str):
+    if not SUPABASE_KEY.strip():
+        return
+    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/used_receipts"
+    payload = {
+        "user_id": uid,
+        "file_unique_id": file_uid,
+        "receipt_fingerprint": fingerprint or file_uid,
+        "plan_days": days,
+        "amount": amount
+    }
+    try:
+        async with aiohttp.ClientSession() as s:
+            await s.post(url, json=payload, headers=sb_headers(), timeout=6)
+    except Exception as e:
+        logging.error(f"Register receipt err: {e}")
+
+async def verify_receipt_with_ai(b64_img: str, expected_amount: int, expected_code: str) -> dict:
+    prompt = (
+        f"Analyze this Russian bank transfer receipt screenshot (Sberbank / Ozon Bank / SBP). "
+        f"Check carefully:\n"
+        f"1. Is it a completed/successful money transfer receipt?\n"
+        f"2. What is the exact transferred amount in rubles (number only)? Expected: {expected_amount}.\n"
+        f"3. Is the recipient Babakhanov (Бабаханов) or phone ending in 9660 or 5673?\n"
+        f"4. Is the payment code '{expected_code}' (or digits '{expected_code.replace('#', '')}') visible in the comment/message?\n"
+        f"5. Extract transaction date & time string (e.g. '23.12.2026 07:15') or transaction ID to form a unique fingerprint.\n"
+        f"Respond ONLY with valid JSON: "
+        f'{{"is_receipt": true, "amount_ok": true, "recipient_ok": true, "code_ok": true, "fingerprint": "2026-12-23_07:15_349", "summary": "brief note"}}'
+    )
+    try:
+        resp = await client.chat.completions.create(
+            model="qwen/qwen3.8-27b",
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}}
+                ]
+            }],
+            temperature=0.1,
+            max_tokens=300
+        )
+        raw = (resp.choices[0].message.content or "").strip()
+        start = raw.find("{")
+        end = raw.rfind("}") + 1
+        if start != -1 and end > start:
+            return json.loads(raw[start:end])
+    except Exception as e:
+        logging.warning(f"AI receipt check err: {e}")
+    return {"is_receipt": False, "amount_ok": False, "recipient_ok": False, "code_ok": False, "fingerprint": "", "summary": "AI parse failed"}
+
 def has_active_pro(user: dict) -> bool:
     if ADMIN_ID and user.get("user_id") == ADMIN_ID:
         return True
@@ -422,16 +510,9 @@ def build_system_prompt(user: dict) -> str:
 
 async def ask_llm(messages: list, is_vision: bool = False) -> str:
     models = (
-        [
-            "qwen/qwen3.8-27b",
-            "meta-models/muse-spark-open"
-        ]
+        ["qwen/qwen3.8-27b", "meta-models/muse-spark-open"]
         if is_vision else
-        [
-            "openai/gpt-oss-120b",
-            "qwen/qwen3.8-27b",
-            "openai/gpt-oss-20b"
-        ]
+        ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
     )
     last_err = ""
     for m in models:
@@ -463,11 +544,7 @@ async def check_quota_or_paywall(message: types.Message, user: dict) -> bool:
     if user.get("free_left", 0) > 0:
         return True
     u = UI[user["lang"]]
-    await message.answer(
-        u["paywall"],
-        parse_mode="HTML",
-        reply_markup=paywall_kb(user["lang"])
-    )
+    await message.answer(u["paywall"], parse_mode="HTML", reply_markup=paywall_kb(user["lang"]))
     return False
 
 async def consume_quota(uid: int, user: dict) -> str:
@@ -518,7 +595,8 @@ async def cb_choose_plan(call: types.CallbackQuery):
     plan = PLANS.get(days, PLANS[30])
     key = f"label_{lang}" if f"label_{lang}" in plan else "label_ru"
 
-    selected_plan[uid] = days
+    code = f"#{random.randint(1000, 9999)}"
+    pending_pay[uid] = {"days": days, "code": code, "amount": plan["amount"], "price": plan["price"]}
     user_state[uid] = "wait_receipt"
 
     await call.message.answer(
@@ -527,7 +605,8 @@ async def cb_choose_plan(call: types.CallbackQuery):
             price=plan["price"],
             sber=SBER_PHONE,
             ozon=OZON_PHONE,
-            recipient=RECIPIENT_NAME
+            recipient=RECIPIENT_NAME,
+            code=code
         ),
         parse_mode="HTML"
     )
@@ -567,8 +646,11 @@ async def cb_reject_pro(call: types.CallbackQuery):
         return
     target_uid = int(call.data.split("_")[1])
     target_user = await get_user(target_uid)
+    target_user["pro_until"] = None
+    await save_user(target_uid)
+
     await call.message.edit_caption(
-        caption=(call.message.caption or "") + "\n\n❌ <b>ОТКЛОНЕНО</b>",
+        caption=(call.message.caption or "") + "\n\n❌ <b>ОТКЛОНЕНО / ДОСТУП ОТОЗВАН</b>",
         parse_mode="HTML"
     )
     try:
@@ -608,30 +690,90 @@ async def handle_photo(message: types.Message):
 
     if user_state.get(uid) == "wait_receipt":
         user_state[uid] = None
-        days = selected_plan.get(uid, 30)
-        plan_info = PLANS.get(days, PLANS[30])["label_ru"]
-        await message.answer(u["receipt_sent"])
-        if ADMIN_ID:
-            uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
-            admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-                [
-                    InlineKeyboardButton(text="✅ 7 дн", callback_data=f"approve_{uid}_7"),
-                    InlineKeyboardButton(text="✅ 30 дн", callback_data=f"approve_{uid}_30"),
-                    InlineKeyboardButton(text="✅ 365 дн", callback_data=f"approve_{uid}_365")
-                ],
-                [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_{uid}")]
-            ])
-            await bot.send_photo(
-                chat_id=ADMIN_ID,
-                photo=message.photo[-1].file_id,
-                caption=(
-                    f"💳 <b>Новый чек СБП ({RECIPIENT_NAME})!</b>\n"
-                    f"Студент: {uname} (ID: <code>{uid}</code>)\n"
-                    f"Выбранный тариф: <b>{plan_info}</b>"
-                ),
-                parse_mode="HTML",
-                reply_markup=admin_kb
+        pay_info = pending_pay.get(uid, {"days": 30, "code": "#0000", "amount": 349, "price": "349 ₽"})
+        days = pay_info["days"]
+        code = pay_info["code"]
+        expected_amount = pay_info["amount"]
+
+        photo = message.photo[-1]
+        file_uid = photo.file_unique_id
+
+        if await is_receipt_duplicate(file_uid, ""):
+            await message.answer(u["receipt_duplicate"], parse_mode="HTML")
+            return
+
+        check_msg = await message.answer(u["receipt_checking"])
+        rcp_path = f"rcp_{uid}_{message.message_id}.jpg"
+        try:
+            file_info = await bot.get_file(photo.file_id)
+            await bot.download_file(file_info.file_path, rcp_path)
+            with open(rcp_path, "rb") as f:
+                b64_rcp = base64.b64encode(f.read()).decode("utf-8")
+
+            ai_res = await verify_receipt_with_ai(b64_rcp, expected_amount, code)
+            fp = str(ai_res.get("fingerprint", "")).strip()
+
+            if fp and await is_receipt_duplicate(file_uid, fp):
+                await check_msg.edit_text(u["receipt_duplicate"], parse_mode="HTML")
+                return
+
+            await register_receipt(uid, file_uid, fp, days, pay_info["price"])
+
+            auto_approved = (
+                ai_res.get("is_receipt") is True
+                and ai_res.get("amount_ok") is True
+                and ai_res.get("recipient_ok") is True
+                and ai_res.get("code_ok") is True
             )
+
+            uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
+            if auto_approved:
+                user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+                await save_user(uid)
+                await check_msg.edit_text(u["pro_activated"].format(days=days), parse_mode="HTML")
+
+                if ADMIN_ID:
+                    rev_kb = InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text="❌ Отозвать доступ (если ошибка)", callback_data=f"reject_{uid}")]
+                    ])
+                    await bot.send_photo(
+                        chat_id=ADMIN_ID,
+                        photo=photo.file_id,
+                        caption=(
+                            f"🤖✅ <b>АВТО-ОПЛАТА ПОДТВЕРЖДЕНА ИИ!</b>\n"
+                            f"Студент: {uname} (ID: <code>{uid}</code>)\n"
+                            f"Тариф: <b>{days} дн. ({pay_info['price']})</b> | Код: <code>{code}</code>\n"
+                            f"Отпечаток: <code>{fp}</code>"
+                        ),
+                        parse_mode="HTML",
+                        reply_markup=rev_kb
+                    )
+            else:
+                await check_msg.edit_text(u["receipt_sent"])
+                if ADMIN_ID:
+                    admin_kb = InlineKeyboardMarkup(inline_keyboard=[
+                        [
+                            InlineKeyboardButton(text="✅ 7 дн", callback_data=f"approve_{uid}_7"),
+                            InlineKeyboardButton(text="✅ 30 дн", callback_data=f"approve_{uid}_30"),
+                            InlineKeyboardButton(text="✅ 365 дн", callback_data=f"approve_{uid}_365")
+                        ],
+                        [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_{uid}")]
+                    ])
+                    await bot.send_photo(
+                        chat_id=ADMIN_ID,
+                        photo=photo.file_id,
+                        caption=(
+                            f"💳 <b>Новый чек на ручную проверку ({RECIPIENT_NAME})</b>\n"
+                            f"Студент: {uname} (ID: <code>{uid}</code>)\n"
+                            f"Тариф: <b>{days} дн. ({pay_info['price']})</b> | Ожидался код: <code>{code}</code>\n"
+                            f"Комментарий ИИ: <i>{ai_res.get('summary', '')}</i>"
+                        ),
+                        parse_mode="HTML",
+                        reply_markup=admin_kb
+                    )
+        finally:
+            if os.path.exists(rcp_path):
+                os.remove(rcp_path)
         return
 
     if not await check_quota_or_paywall(message, user):
@@ -782,7 +924,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI (Babakhanov S.S.) is running!")
+    return web.Response(text="Ustod-AI Auto-Receipt Verification & Anti-Duplicate is running!")
 
 async def main():
     app = web.Application()
