@@ -2,6 +2,7 @@ import os
 import base64
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone, date
 import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
@@ -9,13 +10,15 @@ from aiogram.filters import CommandStart
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 from openai import AsyncOpenAI
 
-# === ВСТАВЬТЕ ВАШИ 4 КЛЮЧА СЮДА ===
+# === НАСТРОЙКИ БЕРУТСЯ ИЗ ENVIRONMENT НА RENDER ===
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
-
-# =================================
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "0") or "0")
+OZON_PHONE = os.environ.get("OZON_PHONE", "+7 999 000-00-00")
+DAILY_PRO_LIMIT = 40
+# =================================================
 
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TELEGRAM_TOKEN)
@@ -27,6 +30,15 @@ client = AsyncOpenAI(
 )
 
 user_cache = {}
+user_state = {}      # 'feedback' | 'wait_receipt' | None
+selected_plan = {}   # uid -> days (7, 30, 365)
+daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
+
+PLANS = {
+    7: {"price": "199 ₽", "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
+    30: {"price": "349 ₽", "label_ru": "🔥 30 дней (Сессия) — 349 ₽", "label_tj": "🔥 30 рӯз (Сессия) — 349 ₽", "label_uz": "🔥 30 kun (Sessiya) — 349 ₽", "label_en": "🔥 30 days (Exam) — 349 ₽", "label_zh": "🔥 30天 (考试季) — 349 ₽"},
+    365: {"price": "1 490 ₽", "label_ru": "👑 1 год (2 сессии) — 1 490 ₽", "label_tj": "👑 1 сол (2 сессия) — 1 490 ₽", "label_uz": "👑 1 yil (2 sessiya) — 1 490 ₽", "label_en": "👑 1 year (2 Semesters) — 1 490 ₽", "label_zh": "👑 1年 (全年两学期) — 1 490 ₽"}
+}
 
 LANG_NAMES = {
     "tj": "Tajik (Тоҷикӣ)",
@@ -38,7 +50,7 @@ LANG_NAMES = {
 
 UI = {
     "ru": {
-        "welcome": "Салом! Я <b>Устод-AI</b> — твой персональный наставник для сессии и экзаменов.\n\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь вопрос текстом, голосом или <b>фото билета/задачи</b>.",
+        "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎁 Тебе доступно <b>3 бесплатных разбора</b>!\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь вопрос текстом, голосом или <b>фото/скриншот билета</b>.",
         "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание:",
         "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, конспект или фото билета!",
         "mode_answer": "💡 Полный ответ",
@@ -46,101 +58,211 @@ UI = {
         "mode_exam": "🎓 Экзаменатор",
         "btn_faculty": "🏛️ Направление",
         "btn_lang": "🌐 Язык",
+        "btn_wish": "💬 Пожелания",
         "btn_clear": "🗑️ Очистить",
         "mode_switched": "Режим переключён: <b>{mode}</b>. Отправь тему, вопрос или фото!",
         "cleared": "🧹 Контекст очищен. <b>Устод-AI</b> готов к новому предмету!",
-        "choose_fac": "Выбери профильное направление для точной терминологии:",
-        "choose_lang": "Выбери язык, на котором я буду объяснять:",
+        "choose_fac": "Выбери профильное направление:",
+        "choose_lang": "Выбери язык объяснений:",
         "fac_it": "💻 IT и точные науки",
         "fac_med": "🩺 Медицина и биология",
         "fac_law": "⚖️ Право и экономика",
         "fac_hum": "📚 Гуманитарные и языки",
-        "photo_wait": "🔍 Читаю фото и готовлю разбор...",
-        "err": "⚠️ Ошибка сети, попробуй отправить ещё раз через пару секунд."
+        "photo_wait": "🔍 Читаю скриншот и готовлю разбор...",
+        "free_left_msg": "\n\n<i>🎁 Осталось бесплатных разборов: {n} из 3</i>",
+        "daily_cap": "⏳ Достигнут дневной лимит PRO ({n} разборов в сутки). Новый лимит откроется завтра!",
+        "wish_prompt": "✍️ Напиши одним сообщением, что стоит <b>добавить или убрать</b> в Устод-AI (или отправь «Отмена»):",
+        "wish_thanks": "✅ Спасибо! Твоё пожелание передано создателю бота.",
+        "paywall": (
+            "🔒 <b>Бесплатные 3 разбора закончились!</b>\n\n"
+            "Обычный исполнитель берёт <b>15 000 – 30 000 ₽</b> за сессию, а с <b>Устод-AI</b> ты закрываешь все предметы в десятки раз дешевле:\n\n"
+            "• ⚡ <b>7 дней (Экспресс)</b> — <b>199 ₽</b>\n"
+            "• 🔥 <b>30 дней (Сессия PRO)</b> — <b>349 ₽</b>\n"
+            "• 👑 <b>1 год (2 сессии)</b> — <b>1 490 ₽</b>\n\n"
+            "👇 <b>Выбери подходящий тариф ниже:</b>"
+        ),
+        "plan_instr": (
+            "💳 Тариф: <b>{plan_name}</b>\n\n"
+            "1️⃣ Переведите <b>{price}</b> по СБП на <b>Озон Банк</b>:\n"
+            "📱 Номер: <code>{phone}</code>\n"
+            "2️⃣ Сразу отправьте сюда <b>скриншот или фото чека</b>:"
+        ),
+        "receipt_sent": "⏳ Чек отправлен на проверку! Обычно активация занимает 1–5 минут.",
+        "pro_activated": "🎉 <b>Тариф Устод-AI активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты и тесты!",
+        "pro_rejected": "❌ Оплата по чеку не подтверждена. Проверь перевод и отправь корректный скриншот.",
+        "err": "⚠️ Не удалось распознать изображение. Попробуй обрезать скриншот поближе к тексту вопроса и отправить снова!"
     },
     "tj": {
-        "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои шахсии ту барои сессия ва имтиҳонҳо ҳастам.\n\n1️⃣ Забони шарҳро интихоб кун:\n2️⃣ Саволро бо матн, овоз ё <b>акси билет/масъала</b> фирист.",
-        "lang_set": "✅ Забон интихоб шуд: <b>Тоҷикӣ</b>.\nАкнун самти таҳсилро интихоб кун ё супоришро фирист:",
-        "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол, конспект ё акси билетро фирист!",
+        "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎁 Ту <b>3 ҳалли ройгон</b> дорӣ!\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз ё <b>акси билетро</b> фирист.",
+        "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супоришро фирист:",
+        "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол ё акси билетро фирист!",
         "mode_answer": "💡 Ҷавоби пурра",
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Имтиҳонгир",
         "btn_faculty": "🏛️ Самт",
         "btn_lang": "🌐 Забон",
+        "btn_wish": "💬 Пешниҳодҳо",
         "btn_clear": "🗑️ Тоза кардан",
-        "mode_switched": "Реҷа иваз шуд: <b>{mode}</b>. Мавзӯъ ё аксро фирист!",
-        "cleared": "🧹 Таърих тоза шуд. <b>Устод-AI</b> ба фанни нав омода аст!",
-        "choose_fac": "Барои истилоҳоти дақиқ самти касбиро интихоб кун:",
+        "mode_switched": "Реҷа: <b>{mode}</b>. Мавзӯъ ё аксро фирист!",
+        "cleared": "🧹 Таърих тоза шуд!",
+        "choose_fac": "Самти касбиро интихоб кун:",
         "choose_lang": "Забони шарҳро интихоб кун:",
         "fac_it": "💻 IT ва илмҳои дақиқ",
         "fac_med": "🩺 Тиб ва биология",
         "fac_law": "⚖️ Ҳуқуқ ва иқтисод",
         "fac_hum": "📚 Илмҳои гуманитарӣ ва забонҳо",
-        "photo_wait": "🔍 Аксро мехонам ва ҳалли онро омода мекунам...",
-        "err": "⚠️ Хатогии шабака, пас аз чанд сония дубора фирист."
+        "photo_wait": "🔍 Аксро мехонам...",
+        "free_left_msg": "\n\n<i>🎁 Ҳаллҳои ройгони боқимонда: {n} аз 3</i>",
+        "daily_cap": "⏳ Лимити рӯзонаи PRO ({n} ҳал дар як шабонарӯз) ба охир расид. Пагоҳ дубора фаъол мешавад!",
+        "wish_prompt": "✍️ Бо як паём навис, ки дар Устод-AI чӣ бояд <b>илова ё хориҷ</b> карда шавад:",
+        "wish_thanks": "✅ Ташаккур! Пешниҳоди ту ба созандаи бот фиристода шуд.",
+        "paywall": (
+            "🔒 <b>3 ҳалли ройгон ба охир расид!</b>\n\n"
+            "Таърифаи мувофиқро интихоб кун:\n\n"
+            "• ⚡ <b>7 рӯз</b> — <b>199 ₽</b>\n"
+            "• 🔥 <b>30 рӯз (Сессия)</b> — <b>349 ₽</b>\n"
+            "• 👑 <b>1 сол (2 сессия)</b> — <b>1 490 ₽</b>\n\n"
+            "👇 <b>Таърифаро интихоб кунед:</b>"
+        ),
+        "plan_instr": (
+            "💳 Таърифа: <b>{plan_name}</b>\n\n"
+            "1️⃣ <b>{price}</b> тавассути СБП ба <b>Озон Банк</b> гузаронед:\n"
+            "📱 Рақам: <code>{phone}</code>\n"
+            "2️⃣ Ҳозир ба ин ҷо <b>скриншот ё акси чекро</b> фиристед:"
+        ),
+        "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
+        "pro_activated": "🎉 <b>Таърифаи Устод-AI барои {days} рӯз фаъол шуд!</b>",
+        "pro_rejected": "❌ Пардохт тасдиқ нашуд. Лутфан чеки дурустро фиристед.",
+        "err": "⚠️ Акс хонда нашуд. Лутфан скриншотро наздиктар ба матни савол бурида, дубора фиристед!"
     },
     "uz": {
-        "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun shaxsiy ustozingizman.\n\n1️⃣ Tushuntirish tilini tanlang:\n2️⃣ Savolni matn, ovoz yoki <b>bilet/masala rasmi</b> ko'rinishida yuboring.",
-        "lang_set": "✅ Til tanlandi: <b>O'zbekcha</b>.\nYo'nalishingizni tanlang yoki topshiriqni yuboring:",
-        "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol, konspekt yoki bilet rasmini yuboring!",
+        "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎁 Sizda <b>3 ta bepul yechim</b> bor!\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz yoki <b>bilet rasmini</b> yuboring.",
+        "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq yuboring:",
+        "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol yoki bilet rasmini yuboring!",
         "mode_answer": "💡 To'liq javob",
         "mode_cheat": "📝 Shpargalka",
         "mode_exam": "🎓 Imtihonchi",
         "btn_faculty": "🏛️ Yo'nalish",
         "btn_lang": "🌐 Til",
+        "btn_wish": "💬 Takliflar",
         "btn_clear": "🗑️ Tozalash",
-        "mode_switched": "Rejim o'zgardi: <b>{mode}</b>. Mavzu yoki rasm yuboring!",
-        "cleared": "🧹 Suhbat tozalandi. <b>Ustod-AI</b> yangi fanga tayyor!",
-        "choose_fac": "Aniq atamalar uchun mutaxassislik yo'nalishini tanlang:",
+        "mode_switched": "Rejim: <b>{mode}</b>. Mavzu yoki rasm yuboring!",
+        "cleared": "🧹 Suhbat tozalandi!",
+        "choose_fac": "Mutaxassislik yo'nalishini tanlang:",
         "choose_lang": "Tushuntirish tilini tanlang:",
         "fac_it": "💻 IT va aniq fanlar",
         "fac_med": "🩺 Tibbiyot va biologiya",
         "fac_law": "⚖️ Huquq va iqtisodiyot",
         "fac_hum": "📚 Gumanitar fanlar va tillar",
-        "photo_wait": "🔍 Rasmni o'qiyapman va yechim tayyorlayapman...",
-        "err": "⚠️ Tarmoq xatosi, bir necha soniyadan so'ng qayta yuboring."
+        "photo_wait": "🔍 Rasmni o'qiyapman...",
+        "free_left_msg": "\n\n<i>🎁 Qolgan bepul yechimlar: {n} / 3</i>",
+        "daily_cap": "⏳ Kunlik PRO limiti ({n} ta yechim) tugadi. Ertaga yangilanadi!",
+        "wish_prompt": "✍️ Ustod-AI ga nima <b>qo'shish yoki olib tashlash</b> kerakligini yozing:",
+        "wish_thanks": "✅ Rahmat! Taklifingiz bot yaratuvchisiga yuborildi.",
+        "paywall": (
+            "🔒 <b>3 ta bepul yechim tugadi!</b>\n\n"
+            "Qulay tarifni tanlang:\n\n"
+            "• ⚡ <b>7 kun</b> — <b>199 ₽</b>\n"
+            "• 🔥 <b>30 kun (Sessiya)</b> — <b>349 ₽</b>\n"
+            "• 👑 <b>1 yil (2 sessiya)</b> — <b>1 490 ₽</b>\n\n"
+            "👇 <b>Tarifni tanlang:</b>"
+        ),
+        "plan_instr": (
+            "💳 Tarif: <b>{plan_name}</b>\n\n"
+            "1️⃣ SBP orqali <b>Ozon Bank</b> ga <b>{price}</b> o'tkazing:\n"
+            "📱 Raqam: <code>{phone}</code>\n"
+            "2️⃣ Shu yerga <b>chek skrinshotini</b> yuboring:"
+        ),
+        "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
+        "pro_activated": "🎉 <b>Ustod-AI tarifi {days} kunga faollashtirildi!</b>",
+        "pro_rejected": "❌ To'lov tasdiqlanmadi. To'g'ri chek rasmini yuboring.",
+        "err": "⚠️ Rasm o'qilmadi. Savol matnini yaqinroq qilib kesib (obrezka), qayta yuboring!"
     },
     "en": {
-        "welcome": "Hello! I am <b>Ustod-AI</b> — your personal academic mentor for exams and university studies.\n\n1️⃣ Choose your response language:\n2️⃣ Send a question via text, voice, or a <b>photo of your exam ticket/problem</b>.",
-        "lang_set": "✅ Language set: <b>English</b>.\nChoose your field of study or send your task right away:",
-        "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question, notes, or exam photo!",
+        "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎁 You have <b>3 free solutions</b>!\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, or <b>exam photo</b>.",
+        "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question:",
+        "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question or exam photo!",
         "mode_answer": "💡 Full Answer",
         "mode_cheat": "📝 Cheat Sheet",
         "mode_exam": "🎓 Examiner",
         "btn_faculty": "🏛️ Field",
         "btn_lang": "🌐 Language",
+        "btn_wish": "💬 Feedback",
         "btn_clear": "🗑️ Clear",
-        "mode_switched": "Mode switched: <b>{mode}</b>. Send a topic, question, or photo!",
-        "cleared": "🧹 Context cleared. <b>Ustod-AI</b> is ready for the next subject!",
-        "choose_fac": "Choose your field for accurate professional terminology:",
-        "choose_lang": "Choose the language for explanations:",
+        "mode_switched": "Mode: <b>{mode}</b>. Send a topic or photo!",
+        "cleared": "🧹 Context cleared!",
+        "choose_fac": "Choose your field of study:",
+        "choose_lang": "Choose response language:",
         "fac_it": "💻 IT & Exact Sciences",
         "fac_med": "🩺 Medicine & Biology",
         "fac_law": "⚖️ Law & Economics",
         "fac_hum": "📚 Humanities & Languages",
-        "photo_wait": "🔍 Reading the image and preparing the breakdown...",
-        "err": "⚠️ Network error, please try again in a few seconds."
+        "photo_wait": "🔍 Reading image...",
+        "free_left_msg": "\n\n<i>🎁 Free solutions left: {n} of 3</i>",
+        "daily_cap": "⏳ Daily PRO limit ({n} solutions/day) reached. Resets tomorrow!",
+        "wish_prompt": "✍️ Write what we should <b>add or remove</b> in Ustod-AI:",
+        "wish_thanks": "✅ Thank you! Your feedback has been sent to the creator.",
+        "paywall": (
+            "🔒 <b>Your 3 free solutions are used!</b>\n\n"
+            "Choose a plan for your exams:\n\n"
+            "• ⚡ <b>7 days</b> — <b>199 ₽</b>\n"
+            "• 🔥 <b>30 days (Exam Session)</b> — <b>349 ₽</b>\n"
+            "• 👑 <b>1 year (2 Semesters)</b> — <b>1 490 ₽</b>\n\n"
+            "👇 <b>Select your plan below:</b>"
+        ),
+        "plan_instr": (
+            "💳 Plan: <b>{plan_name}</b>\n\n"
+            "1️⃣ Transfer <b>{price}</b> via SBP to <b>Ozon Bank</b>:\n"
+            "📱 Phone: <code>{phone}</code>\n"
+            "2️⃣ Send your <b>payment receipt screenshot</b> right here:"
+        ),
+        "receipt_sent": "⏳ Receipt sent for verification! Activation takes 1–5 minutes.",
+        "pro_activated": "🎉 <b>Ustod-AI activated for {days} days!</b>",
+        "pro_rejected": "❌ Payment could not be verified. Please send a valid screenshot.",
+        "err": "⚠️ Could not read image. Please crop closer to the question text and send again!"
     },
     "zh": {
-        "welcome": "你好！我是 <b>Ustod-AI</b> —— 你的考试与大学学习专属AI导师。\n\n1️⃣ 请选择回复语言：\n2️⃣ 发送文字、语音或<b>考题/笔记照片</b>即可获得详细解答。",
-        "lang_set": "✅ 语言已设为：<b>中文</b>。\n请选择你的专业方向，或直接发送题目：",
-        "fac_set": "✅ 专业方向：<b>{fac}</b>。\n请发送问题、笔记或考题照片！",
+        "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎁 你拥有 <b>3次免费解答</b>！\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音或<b>考题照片</b>。",
+        "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目：",
+        "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题或考题照片！",
         "mode_answer": "💡 完整解答",
         "mode_cheat": "📝 速记小抄",
         "mode_exam": "🎓 模拟考官",
         "btn_faculty": "🏛️ 专业方向",
         "btn_lang": "🌐 语言",
+        "btn_wish": "💬 意见反馈",
         "btn_clear": "🗑️ 清空记录",
-        "mode_switched": "模式已切换：<b>{mode}</b>。请发送题目或照片！",
-        "cleared": "🧹 对话已清空，<b>Ustod-AI</b> 已准备好学习下一门课程！",
-        "choose_fac": "请选择专业领域以使用准确的专业术语：",
+        "mode_switched": "模式：<b>{mode}</b>。请发送题目或照片！",
+        "cleared": "🧹 对话已清空！",
+        "choose_fac": "请选择专业领域：",
         "choose_lang": "请选择讲解语言：",
         "fac_it": "💻 IT与理工科",
         "fac_med": "🩺 医学与生物",
         "fac_law": "⚖️ 法律与经济",
         "fac_hum": "📚 人文与语言",
-        "photo_wait": "🔍 正在识别图片并整理详细解答...",
-        "err": "⚠️ 网络错误，请几秒后重试。"
+        "photo_wait": "🔍 正在识别图片...",
+        "free_left_msg": "\n\n<i>🎁 剩余免费次数：{n} / 3</i>",
+        "daily_cap": "⏳ 今日 PRO 额度（每日{n}次）已用完，明天自动恢复！",
+        "wish_prompt": "✍️ 请留言告诉我们希望在 Ustod-AI 中<b>增加或删除</b>什么功能：",
+        "wish_thanks": "✅ 谢谢！你的建议已发送给开发者。",
+        "paywall": (
+            "🔒 <b>3次免费解答已用完！</b>\n\n"
+            "请选择考试季套餐：\n\n"
+            "• ⚡ <b>7天体验</b> — <b>199 ₽</b>\n"
+            "• 🔥 <b>30天考试季</b> — <b>349 ₽</b>\n"
+            "• 👑 <b>1年全年两学期</b> — <b>1 490 ₽</b>\n\n"
+            "👇 <b>请在下方选择套餐：</b>"
+        ),
+        "plan_instr": (
+            "💳 套餐：<b>{plan_name}</b>\n\n"
+            "1️⃣ 通过 SBP 向 <b>Ozon Bank</b> 转账 <b>{price}</b>：\n"
+            "📱 手机号：<code>{phone}</code>\n"
+            "2️⃣ 请直接在此发送<b>付款截图</b>："
+        ),
+        "receipt_sent": "⏳ 凭证已提交审核！通常1–5分钟内开通。",
+        "pro_activated": "🎉 <b>Ustod-AI 套餐已开通 {days} 天！</b>",
+        "pro_rejected": "❌ 付款未通过核验，请发送正确的转账截图。",
+        "err": "⚠️ 无法识别图片，请将题目文字裁剪清晰后重新发送！"
     }
 }
 
@@ -167,8 +289,8 @@ def sb_headers():
 async def get_user(uid: int) -> dict:
     if uid in user_cache:
         return user_cache[uid]
-    data = {"user_id": uid, "lang": "ru", "faculty": "it", "mode": "answer", "history": []}
-    if SUPABASE_KEY.strip() and "ВСТАВЬТЕ" not in SUPABASE_KEY:
+    data = {"user_id": uid, "lang": "ru", "faculty": "it", "mode": "answer", "history": [], "free_left": 3, "pro_until": None}
+    if SUPABASE_KEY.strip():
         url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/student_users?user_id=eq.{uid}&select=*"
         try:
             async with aiohttp.ClientSession() as s:
@@ -176,7 +298,10 @@ async def get_user(uid: int) -> dict:
                     if r.status == 200:
                         rows = await r.json()
                         if rows:
-                            data.update(rows[0])
+                            row = rows[0]
+                            if row.get("free_left") is None:
+                                row["free_left"] = 3
+                            data.update(row)
         except Exception as e:
             logging.error(f"DB load err: {e}")
     user_cache[uid] = data
@@ -184,7 +309,7 @@ async def get_user(uid: int) -> dict:
 
 async def save_user(uid: int):
     data = user_cache.get(uid)
-    if not data or "ВСТАВЬТЕ" in SUPABASE_KEY:
+    if not data or not SUPABASE_KEY.strip():
         return
     url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/student_users"
     payload = {
@@ -192,6 +317,8 @@ async def save_user(uid: int):
         "lang": data["lang"],
         "faculty": data["faculty"],
         "mode": data["mode"],
+        "free_left": data.get("free_left", 3),
+        "pro_until": data.get("pro_until"),
         "history": (data.get("history") or [])[-12:]
     }
     try:
@@ -200,16 +327,47 @@ async def save_user(uid: int):
     except Exception as e:
         logging.error(f"DB save err: {e}")
 
+async def save_feedback(uid: int, username: str, lang: str, text: str):
+    if not SUPABASE_KEY.strip():
+        return
+    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/student_feedback"
+    payload = {"user_id": uid, "username": username, "lang": lang, "message": text}
+    try:
+        async with aiohttp.ClientSession() as s:
+            await s.post(url, json=payload, headers=sb_headers(), timeout=6)
+    except Exception as e:
+        logging.error(f"Feedback save err: {e}")
+
+def has_active_pro(user: dict) -> bool:
+    if ADMIN_ID and user.get("user_id") == ADMIN_ID:
+        return True
+    pro_str = user.get("pro_until")
+    if not pro_str:
+        return False
+    try:
+        dt = datetime.fromisoformat(pro_str.replace("Z", "+00:00"))
+        return dt > datetime.now(timezone.utc)
+    except Exception:
+        return False
+
 def main_kb(lang: str):
     u = UI.get(lang, UI["ru"])
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=u["mode_answer"]), KeyboardButton(text=u["mode_cheat"])],
             [KeyboardButton(text=u["mode_exam"]), KeyboardButton(text=u["btn_faculty"])],
-            [KeyboardButton(text=u["btn_lang"]), KeyboardButton(text=u["btn_clear"])]
+            [KeyboardButton(text=u["btn_wish"]), KeyboardButton(text=u["btn_lang"]), KeyboardButton(text=u["btn_clear"])]
         ],
         resize_keyboard=True
     )
+
+def paywall_kb(lang: str):
+    key = f"label_{lang}" if f"label_{lang}" in PLANS[30] else "label_ru"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=PLANS[7][key], callback_data="plan_7")],
+        [InlineKeyboardButton(text=PLANS[30][key], callback_data="plan_30")],
+        [InlineKeyboardButton(text=PLANS[365][key], callback_data="plan_365")]
+    ])
 
 def lang_inline_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -234,19 +392,23 @@ def build_system_prompt(user: dict) -> str:
     target_lang = LANG_NAMES.get(lang_code, "Russian")
     fac_prompt = FACULTY_PROMPTS.get(user.get("faculty", "it"), FACULTY_PROMPTS["it"])
     mode_prompt = MODE_PROMPTS.get(user.get("mode", "answer"), MODE_PROMPTS["answer"])
-
     return (
         f"You are Ustod-AI, an elite university professor and personal exam mentor. "
         f"Field of expertise: {fac_prompt}\n"
         f"Task mode: {mode_prompt}\n"
-        f"CRITICAL RULE: Even if the user's exam ticket, photo, or text is in another language (e.g., Russian, English, or Chinese), "
+        f"CRITICAL RULE: Even if the user's exam ticket, photo, or text is in another language, "
         f"you MUST write your entire explanation and answer strictly in {target_lang}. "
-        f"Be concise, crystal clear, well-structured with bullet points, and directly helpful for passing an exam."
+        f"If the image contains multiple-choice test questions, clearly list each question number and the exact correct option(s) with a brief explanation."
     )
 
 async def ask_llm(messages: list, is_vision: bool = False) -> str:
     models = (
-        ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
+        [
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "meta-llama/llama-4-maverick-17b-128e-instruct",
+            "llama-3.2-90b-vision-preview",
+            "llama-3.2-11b-vision-preview"
+        ]
         if is_vision else
         ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "meta-llama/llama-4-scout-17b-16e-instruct"]
     )
@@ -256,22 +418,122 @@ async def ask_llm(messages: list, is_vision: bool = False) -> str:
             resp = await client.chat.completions.create(
                 model=m,
                 messages=messages,
-                temperature=0.35,
-                max_tokens=1200
+                temperature=0.3,
+                max_tokens=1400
             )
             txt = (resp.choices[0].message.content or "").strip()
             if txt:
                 return txt
         except Exception as e:
-            last_err = str(e)
+            last_err = f"{m}: {e}"
+            logging.warning(f"Model {m} failed: {e}")
     raise Exception(last_err)
+
+async def check_quota_or_paywall(message: types.Message, user: dict) -> bool:
+    uid = user["user_id"]
+    if ADMIN_ID and uid == ADMIN_ID:
+        return True
+    if has_active_pro(user):
+        today_key = (uid, date.today().isoformat())
+        if daily_usage.get(today_key, 0) >= DAILY_PRO_LIMIT:
+            await message.answer(UI[user["lang"]]["daily_cap"].format(n=DAILY_PRO_LIMIT))
+            return False
+        return True
+    if user.get("free_left", 0) > 0:
+        return True
+    u = UI[user["lang"]]
+    await message.answer(
+        u["paywall"],
+        parse_mode="HTML",
+        reply_markup=paywall_kb(user["lang"])
+    )
+    return False
+
+async def consume_quota(uid: int, user: dict) -> str:
+    if ADMIN_ID and uid == ADMIN_ID:
+        return ""
+    if has_active_pro(user):
+        today_key = (uid, date.today().isoformat())
+        daily_usage[today_key] = daily_usage.get(today_key, 0) + 1
+        return ""
+    left = max(0, user.get("free_left", 3) - 1)
+    user["free_left"] = left
+    await save_user(uid)
+    return UI[user["lang"]]["free_left_msg"].format(n=left)
 
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
     uid = message.from_user.id
+    user_state[uid] = None
     user = await get_user(uid)
     u = UI.get(user["lang"], UI["ru"])
     await message.answer(u["welcome"], parse_mode="HTML", reply_markup=lang_inline_kb())
+
+@dp.callback_query(F.data.startswith("plan_"))
+async def cb_choose_plan(call: types.CallbackQuery):
+    uid = call.from_user.id
+    days = int(call.data.split("_")[1])
+    user = await get_user(uid)
+    lang = user["lang"]
+    plan = PLANS.get(days, PLANS[30])
+    key = f"label_{lang}" if f"label_{lang}" in plan else "label_ru"
+
+    selected_plan[uid] = days
+    user_state[uid] = "wait_receipt"
+
+    await call.message.answer(
+        UI[lang]["plan_instr"].format(
+            plan_name=plan[key],
+            price=plan["price"],
+            phone=OZON_PHONE
+        ),
+        parse_mode="HTML"
+    )
+    await call.answer()
+
+@dp.callback_query(F.data.startswith("approve_"))
+async def cb_approve_pro(call: types.CallbackQuery):
+    if ADMIN_ID and call.from_user.id != ADMIN_ID:
+        await call.answer("Нет доступа", show_alert=True)
+        return
+    parts = call.data.split("_")
+    target_uid = int(parts[1])
+    days = int(parts[2]) if len(parts) > 2 else 30
+
+    target_user = await get_user(target_uid)
+    target_user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+    await save_user(target_uid)
+
+    await call.message.edit_caption(
+        caption=(call.message.caption or "") + f"\n\n✅ <b>АКТИВИРОВАНО НА {days} ДНЕЙ</b>",
+        parse_mode="HTML"
+    )
+    try:
+        await bot.send_message(
+            target_uid,
+            UI[target_user["lang"]]["pro_activated"].format(days=days),
+            parse_mode="HTML"
+        )
+    except Exception:
+        pass
+    await call.answer(f"Активировано на {days} дн.!")
+
+@dp.callback_query(F.data.startswith("reject_"))
+async def cb_reject_pro(call: types.CallbackQuery):
+    if ADMIN_ID and call.from_user.id != ADMIN_ID:
+        await call.answer("Нет доступа", show_alert=True)
+        return
+    target_uid = int(call.data.split("_")[1])
+    target_user = await get_user(target_uid)
+    await call.message.edit_caption(
+        caption=(call.message.caption or "") + "\n\n❌ <b>ОТКЛОНЕНО</b>",
+        parse_mode="HTML"
+    )
+    try:
+        await bot.send_message(target_uid, UI[target_user["lang"]]["pro_rejected"], parse_mode="HTML")
+    except Exception:
+        pass
+    await call.answer("Отклонено")
 
 @dp.callback_query(F.data.startswith("setlang_"))
 async def cb_set_lang(call: types.CallbackQuery):
@@ -293,8 +555,7 @@ async def cb_set_fac(call: types.CallbackQuery):
     user["faculty"] = fac
     await save_user(uid)
     u = UI[user["lang"]]
-    fac_title = u["fac_" + fac]
-    await call.message.answer(u["fac_set"].format(fac=fac_title), parse_mode="HTML", reply_markup=main_kb(user["lang"]))
+    await call.message.answer(u["fac_set"].format(fac=u["fac_" + fac]), parse_mode="HTML", reply_markup=main_kb(user["lang"]))
     await call.answer()
 
 @dp.message(F.photo)
@@ -302,19 +563,52 @@ async def handle_photo(message: types.Message):
     uid = message.from_user.id
     user = await get_user(uid)
     u = UI[user["lang"]]
+
+    if user_state.get(uid) == "wait_receipt":
+        user_state[uid] = None
+        days = selected_plan.get(uid, 30)
+        plan_info = PLANS.get(days, PLANS[30])["label_ru"]
+        await message.answer(u["receipt_sent"])
+        if ADMIN_ID:
+            uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
+            admin_kb = InlineKeyboardMarkup(inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="✅ 7 дн", callback_data=f"approve_{uid}_7"),
+                    InlineKeyboardButton(text="✅ 30 дн", callback_data=f"approve_{uid}_30"),
+                    InlineKeyboardButton(text="✅ 365 дн", callback_data=f"approve_{uid}_365")
+                ],
+                [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_{uid}")]
+            ])
+            await bot.send_photo(
+                chat_id=ADMIN_ID,
+                photo=message.photo[-1].file_id,
+                caption=(
+                    f"💳 <b>Новый чек Озон Банк!</b>\n"
+                    f"Студент: {uname} (ID: <code>{uid}</code>)\n"
+                    f"Выбранный тариф: <b>{plan_info}</b>"
+                ),
+                parse_mode="HTML",
+                reply_markup=admin_kb
+            )
+        return
+
+    if not await check_quota_or_paywall(message, user):
+        return
+
     wait_msg = await message.answer(u["photo_wait"])
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
     img_path = f"exam_{uid}_{message.message_id}.jpg"
     try:
-        photo = message.photo[-1]
+        # Берём предпоследний размер фото (если он есть), чтобы не превышать лимит размера base64 у Groq
+        photo = message.photo[-2] if len(message.photo) >= 2 else message.photo[-1]
         file_info = await bot.get_file(photo.file_id)
         await bot.download_file(file_info.file_path, img_path)
 
         with open(img_path, "rb") as f:
             b64_img = base64.b64encode(f.read()).decode("utf-8")
 
-        caption = message.caption or "Solve and explain this exam question / problem completely."
+        caption = message.caption or "Read all questions and options in this image carefully and give the exact correct answers with brief explanations."
         messages = [
             {"role": "system", "content": build_system_prompt(user)},
             {
@@ -326,11 +620,12 @@ async def handle_photo(message: types.Message):
             }
         ]
         reply = await ask_llm(messages, is_vision=True)
+        quota_note = await consume_quota(uid, user)
         user["history"].append({"role": "user", "content": f"[Photo task]: {caption}"})
         user["history"].append({"role": "assistant", "content": reply})
         await save_user(uid)
         await wait_msg.delete()
-        await message.answer(reply)
+        await message.answer(reply + quota_note, parse_mode="HTML")
     except Exception as e:
         logging.error(f"Photo err: {e}")
         await wait_msg.edit_text(u["err"])
@@ -369,6 +664,27 @@ async def process_text_query(message: types.Message, text: str):
     lang = user["lang"]
     u = UI[lang]
 
+    if user_state.get(uid) == "feedback":
+        user_state[uid] = None
+        if text.lower() not in ("отмена", "cancel", "бекор"):
+            uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
+            await save_feedback(uid, uname, lang, text)
+            if ADMIN_ID:
+                try:
+                    await bot.send_message(
+                        ADMIN_ID,
+                        f"💡 <b>Новое пожелание для Устод-AI</b>\nОт: {uname} (язык: {lang})\n\n{text}",
+                        parse_mode="HTML"
+                    )
+                except Exception:
+                    pass
+        await message.answer(u["wish_thanks"], reply_markup=main_kb(lang))
+        return
+
+    if text == u["btn_wish"]:
+        user_state[uid] = "feedback"
+        await message.answer(u["wish_prompt"], parse_mode="HTML")
+        return
     if text == u["btn_lang"]:
         await message.answer(u["choose_lang"], reply_markup=lang_inline_kb())
         return
@@ -396,6 +712,9 @@ async def process_text_query(message: types.Message, text: str):
         await message.answer(u["mode_switched"].format(mode=text), parse_mode="HTML")
         return
 
+    if not await check_quota_or_paywall(message, user):
+        return
+
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
     user["history"].append({"role": "user", "content": text})
     user["history"] = user["history"][-12:]
@@ -405,9 +724,10 @@ async def process_text_query(message: types.Message, text: str):
             {"role": "system", "content": build_system_prompt(user)},
             *user["history"]
         ])
+        quota_note = await consume_quota(uid, user)
         user["history"].append({"role": "assistant", "content": reply})
         await save_user(uid)
-        await message.answer(reply)
+        await message.answer(reply + quota_note, parse_mode="HTML")
     except Exception as e:
         logging.error(f"Text err: {e}")
         user["history"].pop()
@@ -418,7 +738,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI 5-Language Student Mentor is running!")
+    return web.Response(text="Ustod-AI with 3 Plans, Ozon Bank SBP & Feedback is running!")
 
 async def main():
     app = web.Application()
