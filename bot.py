@@ -404,13 +404,15 @@ def build_system_prompt(user: dict) -> str:
 async def ask_llm(messages: list, is_vision: bool = False) -> str:
     models = (
         [
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            "meta-llama/llama-4-maverick-17b-128e-instruct",
-            "llama-3.2-90b-vision-preview",
-            "llama-3.2-11b-vision-preview"
+            "qwen/qwen3.8-27b",
+            "meta-models/muse-spark-open"
         ]
         if is_vision else
-        ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "meta-llama/llama-4-scout-17b-16e-instruct"]
+        [
+            "openai/gpt-oss-120b",
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-20b"
+        ]
     )
     last_err = ""
     for m in models:
@@ -600,7 +602,6 @@ async def handle_photo(message: types.Message):
 
     img_path = f"exam_{uid}_{message.message_id}.jpg"
     try:
-        # Берём предпоследний размер фото (если он есть), чтобы не превышать лимит размера base64 у Groq
         photo = message.photo[-2] if len(message.photo) >= 2 else message.photo[-1]
         file_info = await bot.get_file(photo.file_id)
         await bot.download_file(file_info.file_path, img_path)
@@ -738,7 +739,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI with 3 Plans, Ozon Bank SBP & Feedback is running!")
+    return web.Response(text="Ustod-AI with Qwen Vision, Ozon Bank SBP & Feedback is running!")
 
 async def main():
     app = web.Application()
