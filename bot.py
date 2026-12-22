@@ -19,6 +19,7 @@ ADMIN_ID = int(os.environ.get("ADMIN_ID", "0") or "0")
 
 SBER_PHONE = "+7 965 609-96-60"
 OZON_PHONE = "+7 965 068-56-73"
+RECIPIENT_NAME = "Бабаханов С. С."
 DAILY_PRO_LIMIT = 40
 # =================================================
 
@@ -88,7 +89,8 @@ UI = {
             "💳 Тариф: <b>{plan_name}</b>\n\n"
             "1️⃣ Переведите <b>{price}</b> по СБП на любой из банков (нажмите на номер, чтобы скопировать):\n"
             "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
-            "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n\n"
+            "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n"
+            "👤 <b>Получатель:</b> {recipient}\n\n"
             "2️⃣ Сразу отправьте сюда <b>скриншот или фото чека</b>:"
         ),
         "receipt_sent": "⏳ Чек отправлен на проверку! Обычно активация занимает 1–5 минут.",
@@ -133,7 +135,8 @@ UI = {
             "💳 Таърифа: <b>{plan_name}</b>\n\n"
             "1️⃣ <b>{price}</b> тавассути СБП ба яке аз бонкҳо гузаронед:\n"
             "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
-            "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n\n"
+            "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n"
+            "👤 <b>Қабулкунанда:</b> {recipient}\n\n"
             "2️⃣ Ҳозир ба ин ҷо <b>скриншот ё акси чекро</b> фиристед:"
         ),
         "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
@@ -178,7 +181,8 @@ UI = {
             "💳 Tarif: <b>{plan_name}</b>\n\n"
             "1️⃣ SBP orqali istalgan bankka <b>{price}</b> o'tkazing:\n"
             "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
-            "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n\n"
+            "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n"
+            "👤 <b>Qabul qiluvchi:</b> {recipient}\n\n"
             "2️⃣ Shu yerga <b>chek skrinshotini</b> yuboring:"
         ),
         "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
@@ -223,7 +227,8 @@ UI = {
             "💳 Plan: <b>{plan_name}</b>\n\n"
             "1️⃣ Transfer <b>{price}</b> via SBP to either bank:\n"
             "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
-            "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n\n"
+            "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n"
+            "👤 <b>Recipient:</b> Babakhanov S. S. ({recipient})\n\n"
             "2️⃣ Send your <b>payment receipt screenshot</b> right here:"
         ),
         "receipt_sent": "⏳ Receipt sent for verification! Activation takes 1–5 minutes.",
@@ -268,7 +273,8 @@ UI = {
             "💳 套餐：<b>{plan_name}</b>\n\n"
             "1️⃣ 通过 SBP 向以下任一银行转账 <b>{price}</b>：\n"
             "🟢 <b>Sberbank（储蓄银行）：</b> <code>{sber}</code>\n"
-            "🔵 <b>Ozon Bank：</b> <code>{ozon}</code>\n\n"
+            "🔵 <b>Ozon Bank：</b> <code>{ozon}</code>\n"
+            "👤 <b>收款人：</b> {recipient}\n\n"
             "2️⃣ 请直接在此发送<b>付款截图</b>："
         ),
         "receipt_sent": "⏳ 凭证已提交审核！通常1–5分钟内开通。",
@@ -520,7 +526,8 @@ async def cb_choose_plan(call: types.CallbackQuery):
             plan_name=plan[key],
             price=plan["price"],
             sber=SBER_PHONE,
-            ozon=OZON_PHONE
+            ozon=OZON_PHONE,
+            recipient=RECIPIENT_NAME
         ),
         parse_mode="HTML"
     )
@@ -618,7 +625,7 @@ async def handle_photo(message: types.Message):
                 chat_id=ADMIN_ID,
                 photo=message.photo[-1].file_id,
                 caption=(
-                    f"💳 <b>Новый чек СБП (Сбер / Озон)!</b>\n"
+                    f"💳 <b>Новый чек СБП ({RECIPIENT_NAME})!</b>\n"
                     f"Студент: {uname} (ID: <code>{uid}</code>)\n"
                     f"Выбранный тариф: <b>{plan_info}</b>"
                 ),
@@ -775,7 +782,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI with Sber & Ozon SBP and Qwen Vision is running!")
+    return web.Response(text="Ustod-AI (Babakhanov S.S.) is running!")
 
 async def main():
     app = web.Application()
