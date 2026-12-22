@@ -16,7 +16,9 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0") or "0")
-OZON_PHONE = os.environ.get("OZON_PHONE", "+7 999 000-00-00")
+
+SBER_PHONE = "+7 965 609-96-60"
+OZON_PHONE = "+7 965 068-56-73"
 DAILY_PRO_LIMIT = 40
 # =================================================
 
@@ -57,6 +59,7 @@ UI = {
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Экзаменатор",
         "btn_faculty": "🏛️ Направление",
+        "btn_pro": "⭐ Тарифы PRO",
         "btn_lang": "🌐 Язык",
         "btn_wish": "💬 Пожелания",
         "btn_clear": "🗑️ Очистить",
@@ -74,7 +77,7 @@ UI = {
         "wish_prompt": "✍️ Напиши одним сообщением, что стоит <b>добавить или убрать</b> в Устод-AI (или отправь «Отмена»):",
         "wish_thanks": "✅ Спасибо! Твоё пожелание передано создателю бота.",
         "paywall": (
-            "🔒 <b>Бесплатные 3 разбора закончились!</b>\n\n"
+            "⭐ <b>Подписка Устод-AI PRO (без очередей и ограничений)</b>\n\n"
             "Обычный исполнитель берёт <b>15 000 – 30 000 ₽</b> за сессию, а с <b>Устод-AI</b> ты закрываешь все предметы в десятки раз дешевле:\n\n"
             "• ⚡ <b>7 дней (Экспресс)</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 дней (Сессия PRO)</b> — <b>349 ₽</b>\n"
@@ -83,12 +86,13 @@ UI = {
         ),
         "plan_instr": (
             "💳 Тариф: <b>{plan_name}</b>\n\n"
-            "1️⃣ Переведите <b>{price}</b> по СБП на <b>Озон Банк</b>:\n"
-            "📱 Номер: <code>{phone}</code>\n"
+            "1️⃣ Переведите <b>{price}</b> по СБП на любой из банков (нажмите на номер, чтобы скопировать):\n"
+            "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
+            "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n\n"
             "2️⃣ Сразу отправьте сюда <b>скриншот или фото чека</b>:"
         ),
         "receipt_sent": "⏳ Чек отправлен на проверку! Обычно активация занимает 1–5 минут.",
-        "pro_activated": "🎉 <b>Тариф Устод-AI активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты и тесты!",
+        "pro_activated": "🎉 <b>Тариф Устод-AI PRO активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты и тесты!",
         "pro_rejected": "❌ Оплата по чеку не подтверждена. Проверь перевод и отправь корректный скриншот.",
         "err": "⚠️ Не удалось распознать изображение. Попробуй обрезать скриншот поближе к тексту вопроса и отправить снова!"
     },
@@ -100,6 +104,7 @@ UI = {
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Имтиҳонгир",
         "btn_faculty": "🏛️ Самт",
+        "btn_pro": "⭐ Таърифаҳои PRO",
         "btn_lang": "🌐 Забон",
         "btn_wish": "💬 Пешниҳодҳо",
         "btn_clear": "🗑️ Тоза кардан",
@@ -117,7 +122,7 @@ UI = {
         "wish_prompt": "✍️ Бо як паём навис, ки дар Устод-AI чӣ бояд <b>илова ё хориҷ</b> карда шавад:",
         "wish_thanks": "✅ Ташаккур! Пешниҳоди ту ба созандаи бот фиристода шуд.",
         "paywall": (
-            "🔒 <b>3 ҳалли ройгон ба охир расид!</b>\n\n"
+            "⭐ <b>Обунаи Устод-AI PRO</b>\n\n"
             "Таърифаи мувофиқро интихоб кун:\n\n"
             "• ⚡ <b>7 рӯз</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 рӯз (Сессия)</b> — <b>349 ₽</b>\n"
@@ -126,12 +131,13 @@ UI = {
         ),
         "plan_instr": (
             "💳 Таърифа: <b>{plan_name}</b>\n\n"
-            "1️⃣ <b>{price}</b> тавассути СБП ба <b>Озон Банк</b> гузаронед:\n"
-            "📱 Рақам: <code>{phone}</code>\n"
+            "1️⃣ <b>{price}</b> тавассути СБП ба яке аз бонкҳо гузаронед:\n"
+            "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
+            "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n\n"
             "2️⃣ Ҳозир ба ин ҷо <b>скриншот ё акси чекро</b> фиристед:"
         ),
         "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
-        "pro_activated": "🎉 <b>Таърифаи Устод-AI барои {days} рӯз фаъол шуд!</b>",
+        "pro_activated": "🎉 <b>Таърифаи Устод-AI PRO барои {days} рӯз фаъол шуд!</b>",
         "pro_rejected": "❌ Пардохт тасдиқ нашуд. Лутфан чеки дурустро фиристед.",
         "err": "⚠️ Акс хонда нашуд. Лутфан скриншотро наздиктар ба матни савол бурида, дубора фиристед!"
     },
@@ -143,6 +149,7 @@ UI = {
         "mode_cheat": "📝 Shpargalka",
         "mode_exam": "🎓 Imtihonchi",
         "btn_faculty": "🏛️ Yo'nalish",
+        "btn_pro": "⭐ PRO Tariflar",
         "btn_lang": "🌐 Til",
         "btn_wish": "💬 Takliflar",
         "btn_clear": "🗑️ Tozalash",
@@ -160,7 +167,7 @@ UI = {
         "wish_prompt": "✍️ Ustod-AI ga nima <b>qo'shish yoki olib tashlash</b> kerakligini yozing:",
         "wish_thanks": "✅ Rahmat! Taklifingiz bot yaratuvchisiga yuborildi.",
         "paywall": (
-            "🔒 <b>3 ta bepul yechim tugadi!</b>\n\n"
+            "⭐ <b>Ustod-AI PRO Obunasi</b>\n\n"
             "Qulay tarifni tanlang:\n\n"
             "• ⚡ <b>7 kun</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 kun (Sessiya)</b> — <b>349 ₽</b>\n"
@@ -169,12 +176,13 @@ UI = {
         ),
         "plan_instr": (
             "💳 Tarif: <b>{plan_name}</b>\n\n"
-            "1️⃣ SBP orqali <b>Ozon Bank</b> ga <b>{price}</b> o'tkazing:\n"
-            "📱 Raqam: <code>{phone}</code>\n"
+            "1️⃣ SBP orqali istalgan bankka <b>{price}</b> o'tkazing:\n"
+            "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
+            "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n\n"
             "2️⃣ Shu yerga <b>chek skrinshotini</b> yuboring:"
         ),
         "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
-        "pro_activated": "🎉 <b>Ustod-AI tarifi {days} kunga faollashtirildi!</b>",
+        "pro_activated": "🎉 <b>Ustod-AI PRO tarifi {days} kunga faollashtirildi!</b>",
         "pro_rejected": "❌ To'lov tasdiqlanmadi. To'g'ri chek rasmini yuboring.",
         "err": "⚠️ Rasm o'qilmadi. Savol matnini yaqinroq qilib kesib (obrezka), qayta yuboring!"
     },
@@ -186,6 +194,7 @@ UI = {
         "mode_cheat": "📝 Cheat Sheet",
         "mode_exam": "🎓 Examiner",
         "btn_faculty": "🏛️ Field",
+        "btn_pro": "⭐ PRO Plans",
         "btn_lang": "🌐 Language",
         "btn_wish": "💬 Feedback",
         "btn_clear": "🗑️ Clear",
@@ -203,7 +212,7 @@ UI = {
         "wish_prompt": "✍️ Write what we should <b>add or remove</b> in Ustod-AI:",
         "wish_thanks": "✅ Thank you! Your feedback has been sent to the creator.",
         "paywall": (
-            "🔒 <b>Your 3 free solutions are used!</b>\n\n"
+            "⭐ <b>Ustod-AI PRO Subscription</b>\n\n"
             "Choose a plan for your exams:\n\n"
             "• ⚡ <b>7 days</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 days (Exam Session)</b> — <b>349 ₽</b>\n"
@@ -212,12 +221,13 @@ UI = {
         ),
         "plan_instr": (
             "💳 Plan: <b>{plan_name}</b>\n\n"
-            "1️⃣ Transfer <b>{price}</b> via SBP to <b>Ozon Bank</b>:\n"
-            "📱 Phone: <code>{phone}</code>\n"
+            "1️⃣ Transfer <b>{price}</b> via SBP to either bank:\n"
+            "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
+            "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n\n"
             "2️⃣ Send your <b>payment receipt screenshot</b> right here:"
         ),
         "receipt_sent": "⏳ Receipt sent for verification! Activation takes 1–5 minutes.",
-        "pro_activated": "🎉 <b>Ustod-AI activated for {days} days!</b>",
+        "pro_activated": "🎉 <b>Ustod-AI PRO activated for {days} days!</b>",
         "pro_rejected": "❌ Payment could not be verified. Please send a valid screenshot.",
         "err": "⚠️ Could not read image. Please crop closer to the question text and send again!"
     },
@@ -229,6 +239,7 @@ UI = {
         "mode_cheat": "📝 速记小抄",
         "mode_exam": "🎓 模拟考官",
         "btn_faculty": "🏛️ 专业方向",
+        "btn_pro": "⭐ PRO 套餐",
         "btn_lang": "🌐 语言",
         "btn_wish": "💬 意见反馈",
         "btn_clear": "🗑️ 清空记录",
@@ -246,7 +257,7 @@ UI = {
         "wish_prompt": "✍️ 请留言告诉我们希望在 Ustod-AI 中<b>增加或删除</b>什么功能：",
         "wish_thanks": "✅ 谢谢！你的建议已发送给开发者。",
         "paywall": (
-            "🔒 <b>3次免费解答已用完！</b>\n\n"
+            "⭐ <b>Ustod-AI PRO 订阅套餐</b>\n\n"
             "请选择考试季套餐：\n\n"
             "• ⚡ <b>7天体验</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30天考试季</b> — <b>349 ₽</b>\n"
@@ -255,12 +266,13 @@ UI = {
         ),
         "plan_instr": (
             "💳 套餐：<b>{plan_name}</b>\n\n"
-            "1️⃣ 通过 SBP 向 <b>Ozon Bank</b> 转账 <b>{price}</b>：\n"
-            "📱 手机号：<code>{phone}</code>\n"
+            "1️⃣ 通过 SBP 向以下任一银行转账 <b>{price}</b>：\n"
+            "🟢 <b>Sberbank（储蓄银行）：</b> <code>{sber}</code>\n"
+            "🔵 <b>Ozon Bank：</b> <code>{ozon}</code>\n\n"
             "2️⃣ 请直接在此发送<b>付款截图</b>："
         ),
         "receipt_sent": "⏳ 凭证已提交审核！通常1–5分钟内开通。",
-        "pro_activated": "🎉 <b>Ustod-AI 套餐已开通 {days} 天！</b>",
+        "pro_activated": "🎉 <b>Ustod-AI PRO 套餐已开通 {days} 天！</b>",
         "pro_rejected": "❌ 付款未通过核验，请发送正确的转账截图。",
         "err": "⚠️ 无法识别图片，请将题目文字裁剪清晰后重新发送！"
     }
@@ -356,7 +368,8 @@ def main_kb(lang: str):
         keyboard=[
             [KeyboardButton(text=u["mode_answer"]), KeyboardButton(text=u["mode_cheat"])],
             [KeyboardButton(text=u["mode_exam"]), KeyboardButton(text=u["btn_faculty"])],
-            [KeyboardButton(text=u["btn_wish"]), KeyboardButton(text=u["btn_lang"]), KeyboardButton(text=u["btn_clear"])]
+            [KeyboardButton(text=u["btn_pro"]), KeyboardButton(text=u["btn_wish"])],
+            [KeyboardButton(text=u["btn_lang"]), KeyboardButton(text=u["btn_clear"])]
         ],
         resize_keyboard=True
     )
@@ -467,9 +480,28 @@ async def consume_quota(uid: int, user: dict) -> str:
 async def cmd_start(message: types.Message):
     uid = message.from_user.id
     user_state[uid] = None
+    user_cache.pop(uid, None)
     user = await get_user(uid)
     u = UI.get(user["lang"], UI["ru"])
     await message.answer(u["welcome"], parse_mode="HTML", reply_markup=lang_inline_kb())
+
+@dp.message(F.text.startswith("/vip"))
+async def cmd_vip(message: types.Message):
+    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        await message.answer("Использование: <code>/vip ID_ПОЛЬЗОВАТЕЛЯ</code>", parse_mode="HTML")
+        return
+    target_uid = int(parts[1])
+    target_user = await get_user(target_uid)
+    target_user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
+    await save_user(target_uid)
+    await message.answer(f"✅ Безлимит на 365 дней выдан пользователю <code>{target_uid}</code>!", parse_mode="HTML")
+    try:
+        await bot.send_message(target_uid, UI[target_user["lang"]]["pro_activated"].format(days=365), parse_mode="HTML")
+    except Exception:
+        pass
 
 @dp.callback_query(F.data.startswith("plan_"))
 async def cb_choose_plan(call: types.CallbackQuery):
@@ -487,7 +519,8 @@ async def cb_choose_plan(call: types.CallbackQuery):
         UI[lang]["plan_instr"].format(
             plan_name=plan[key],
             price=plan["price"],
-            phone=OZON_PHONE
+            sber=SBER_PHONE,
+            ozon=OZON_PHONE
         ),
         parse_mode="HTML"
     )
@@ -585,7 +618,7 @@ async def handle_photo(message: types.Message):
                 chat_id=ADMIN_ID,
                 photo=message.photo[-1].file_id,
                 caption=(
-                    f"💳 <b>Новый чек Озон Банк!</b>\n"
+                    f"💳 <b>Новый чек СБП (Сбер / Озон)!</b>\n"
                     f"Студент: {uname} (ID: <code>{uid}</code>)\n"
                     f"Выбранный тариф: <b>{plan_info}</b>"
                 ),
@@ -682,6 +715,9 @@ async def process_text_query(message: types.Message, text: str):
         await message.answer(u["wish_thanks"], reply_markup=main_kb(lang))
         return
 
+    if text == u["btn_pro"]:
+        await message.answer(u["paywall"], parse_mode="HTML", reply_markup=paywall_kb(lang))
+        return
     if text == u["btn_wish"]:
         user_state[uid] = "feedback"
         await message.answer(u["wish_prompt"], parse_mode="HTML")
@@ -739,7 +775,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI with Qwen Vision, Ozon Bank SBP & Feedback is running!")
+    return web.Response(text="Ustod-AI with Sber & Ozon SBP and Qwen Vision is running!")
 
 async def main():
     app = web.Application()
