@@ -36,13 +36,13 @@ client = AsyncOpenAI(
 
 user_cache = {}
 user_state = {}      # 'feedback' | 'wait_receipt' | None
-pending_pay = {}     # uid -> {"days": int, "code": str, "amount": int}
+pending_pay = {}     # uid -> {"days": int, "exact_amount": float, "price_str": str}
 daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
 
 PLANS = {
-    7: {"amount": 199, "price": "199 ₽", "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
-    30: {"amount": 349, "price": "349 ₽", "label_ru": "🔥 30 дней (Сессия) — 349 ₽", "label_tj": "🔥 30 рӯз (Сессия) — 349 ₽", "label_uz": "🔥 30 kun (Sessiya) — 349 ₽", "label_en": "🔥 30 days (Exam) — 349 ₽", "label_zh": "🔥 30天 (考试季) — 349 ₽"},
-    365: {"amount": 1490, "price": "1 490 ₽", "label_ru": "👑 1 год (2 сессии) — 1 490 ₽", "label_tj": "👑 1 сол (2 сессия) — 1 490 ₽", "label_uz": "👑 1 yil (2 sessiya) — 1 490 ₽", "label_en": "👑 1 year (2 Semesters) — 1 490 ₽", "label_zh": "👑 1年 (全年两学期) — 1 490 ₽"}
+    7: {"base": 199, "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
+    30: {"base": 349, "label_ru": "🔥 30 дней (Сессия) — 349 ₽", "label_tj": "🔥 30 рӯз (Сессия) — 349 ₽", "label_uz": "🔥 30 kun (Sessiya) — 349 ₽", "label_en": "🔥 30 days (Exam) — 349 ₽", "label_zh": "🔥 30天 (考试季) — 349 ₽"},
+    365: {"base": 1490, "label_ru": "👑 1 год (2 сессии) — 1 490 ₽", "label_tj": "👑 1 сол (2 сессия) — 1 490 ₽", "label_uz": "👑 1 yil (2 sessiya) — 1 490 ₽", "label_en": "👑 1 year (2 Semesters) — 1 490 ₽", "label_zh": "👑 1年 (全年两学期) — 1 490 ₽"}
 }
 
 LANG_NAMES = {
@@ -75,8 +75,8 @@ UI = {
         "fac_law": "⚖️ Право и экономика",
         "fac_hum": "📚 Гуманитарные и языки",
         "photo_wait": "🔍 Читаю скриншот и готовлю разбор...",
-        "receipt_checking": "🔍 Проверяю чек автоматически...",
-        "receipt_duplicate": "⛔ <b>Этот чек уже был использован ранее!</b>\nПовторная отправка одного и того же скриншота запрещена. Совершите новый перевод со своим кодом.",
+        "receipt_checking": "🔍 Проверяю чек и сумму автоматически...",
+        "receipt_duplicate": "⛔ <b>Этот чек уже был использован ранее!</b>\nПовторная отправка одного и того же скриншота запрещена.",
         "free_left_msg": "\n\n<i>🎁 Осталось бесплатных разборов: {n} из 3</i>",
         "daily_cap": "⏳ Достигнут дневной лимит PRO ({n} разборов в сутки). Новый лимит откроется завтра!",
         "wish_prompt": "✍️ Напиши одним сообщением, что стоит <b>добавить или убрать</b> в Устод-AI (или отправь «Отмена»):",
@@ -91,15 +91,15 @@ UI = {
         ),
         "plan_instr": (
             "💳 Тариф: <b>{plan_name}</b>\n\n"
-            "1️⃣ Переведите <b>{price}</b> по СБП на любой из банков (нажмите на номер, чтобы скопировать):\n"
+            "1️⃣ ⚠️ Переведите <b>ТОЧНУЮ СУММУ с копейками: <code>{exact_price}</code> ₽</b>\n"
+            "<i>(Копейки нужны для мгновенной автоматической проверки без комментариев к переводу)</i>\n\n"
+            "2️⃣ Перевод по СБП на любой из банков (нажмите на номер, чтобы скопировать):\n"
             "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
             "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n"
             "👤 <b>Получатель:</b> {recipient}\n\n"
-            "2️⃣ ⚠️ <b>ОБЯЗАТЕЛЬНО</b> в комментарии/сообщении к переводу укажите ваш код: <code>{code}</code>\n"
-            "<i>(Это нужно для мгновенной автоматической активации и защиты от повторных чеков)</i>\n\n"
-            "3️⃣ Отправьте сюда <b>скриншот чека</b>, где видна сумма, дата и код <code>{code}</code>:"
+            "3️⃣ Сразу отправьте сюда <b>скриншот или фото чека</b>:"
         ),
-        "receipt_sent": "⏳ Чек передан на ручную проверку (код не распознан автоматически). Активация займёт 1–5 минут.",
+        "receipt_sent": "⏳ Чек отправлен на ручную проверку. Обычно активация занимает 1–5 минут.",
         "pro_activated": "🎉 <b>Тариф Устод-AI PRO активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты и тесты!",
         "pro_rejected": "❌ Оплата по чеку не подтверждена или доступ отозван. Проверь перевод и отправь корректный скриншот.",
         "err": "⚠️ Не удалось распознать изображение. Попробуй обрезать скриншот поближе к тексту вопроса и отправить снова!"
@@ -125,7 +125,7 @@ UI = {
         "fac_law": "⚖️ Ҳуқуқ ва иқтисод",
         "fac_hum": "📚 Илмҳои гуманитарӣ ва забонҳо",
         "photo_wait": "🔍 Аксро мехонам...",
-        "receipt_checking": "🔍 Чекро ба таври худкор месанҷам...",
+        "receipt_checking": "🔍 Чек ва маблағро ба таври худкор месанҷам...",
         "receipt_duplicate": "⛔ <b>Ин чек аллакай истифода шудааст!</b>\nИстифодаи дубораи як скриншот манъ аст.",
         "free_left_msg": "\n\n<i>🎁 Ҳаллҳои ройгони боқимонда: {n} аз 3</i>",
         "daily_cap": "⏳ Лимити рӯзонаи PRO ({n} ҳал дар як шабонарӯз) ба охир расид.",
@@ -141,12 +141,12 @@ UI = {
         ),
         "plan_instr": (
             "💳 Таърифа: <b>{plan_name}</b>\n\n"
-            "1️⃣ <b>{price}</b> тавассути СБП ба яке аз бонкҳо гузаронед:\n"
+            "1️⃣ ⚠️ <b>МАБЛАҒИ ДАҚИҚРО бо тинҳояш гузаронед: <code>{exact_price}</code> ₽</b>\n\n"
+            "2️⃣ Интиқол тавассути СБП ба яке аз бонкҳо:\n"
             "🟢 <b>Сбербанк:</b> <code>{sber}</code>\n"
             "🔵 <b>Озон Банк:</b> <code>{ozon}</code>\n"
             "👤 <b>Қабулкунанда:</b> {recipient}\n\n"
-            "2️⃣ ⚠️ <b>ҲАТМАН</b> дар шарҳи интиқол рамзи худро нависед: <code>{code}</code>\n\n"
-            "3️⃣ <b>Скриншоти чекро</b> ба ин ҷо фиристед:"
+            "3️⃣ Ҳозир ба ин ҷо <b>скриншот ё акси чекро</b> фиристед:"
         ),
         "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
         "pro_activated": "🎉 <b>Таърифаи Устод-AI PRO барои {days} рӯз фаъол шуд!</b>",
@@ -174,7 +174,7 @@ UI = {
         "fac_law": "⚖️ Huquq va iqtisodiyot",
         "fac_hum": "📚 Gumanitar fanlar va tillar",
         "photo_wait": "🔍 Rasmni o'qiyapman...",
-        "receipt_checking": "🔍 Chek avtomatik tekshirilmoqda...",
+        "receipt_checking": "🔍 Chek va summa avtomatik tekshirilmoqda...",
         "receipt_duplicate": "⛔ <b>Bu chek avval ishlatilgan!</b>\nBir xil skrinshotni qayta yuborish taqiqlangan.",
         "free_left_msg": "\n\n<i>🎁 Qolgan bepul yechimlar: {n} / 3</i>",
         "daily_cap": "⏳ Kunlik PRO limiti ({n} ta yechim) tugadi.",
@@ -190,12 +190,12 @@ UI = {
         ),
         "plan_instr": (
             "💳 Tarif: <b>{plan_name}</b>\n\n"
-            "1️⃣ SBP orqali istalgan bankka <b>{price}</b> o'tkazing:\n"
+            "1️⃣ ⚠️ <b>ANIQ SUMMANI tiyinlari bilan o'tkazing: <code>{exact_price}</code> ₽</b>\n\n"
+            "2️⃣ SBP orqali istalgan bankka o'tkazing:\n"
             "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
             "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n"
             "👤 <b>Qabul qiluvchi:</b> {recipient}\n\n"
-            "2️⃣ ⚠️ <b>ALBATTA</b> o'tkazma izohiga kodingizni yozing: <code>{code}</code>\n\n"
-            "3️⃣ <b>Chek skrinshotini</b> shu yerga yuboring:"
+            "3️⃣ Shu yerga <b>chek skrinshotini</b> yuboring:"
         ),
         "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
         "pro_activated": "🎉 <b>Ustod-AI PRO tarifi {days} kunga faollashtirildi!</b>",
@@ -223,7 +223,7 @@ UI = {
         "fac_law": "⚖️ Law & Economics",
         "fac_hum": "📚 Humanities & Languages",
         "photo_wait": "🔍 Reading image...",
-        "receipt_checking": "🔍 Verifying receipt automatically...",
+        "receipt_checking": "🔍 Verifying receipt & exact amount...",
         "receipt_duplicate": "⛔ <b>This receipt has already been used!</b>\nReusing the same screenshot is not allowed.",
         "free_left_msg": "\n\n<i>🎁 Free solutions left: {n} of 3</i>",
         "daily_cap": "⏳ Daily PRO limit ({n} solutions/day) reached.",
@@ -239,11 +239,11 @@ UI = {
         ),
         "plan_instr": (
             "💳 Plan: <b>{plan_name}</b>\n\n"
-            "1️⃣ Transfer <b>{price}</b> via SBP to either bank:\n"
+            "1️⃣ ⚠️ Transfer the <b>EXACT AMOUNT: <code>{exact_price}</code> ₽</b>\n\n"
+            "2️⃣ Transfer via SBP to either bank:\n"
             "🟢 <b>Sberbank:</b> <code>{sber}</code>\n"
             "🔵 <b>Ozon Bank:</b> <code>{ozon}</code>\n"
             "👤 <b>Recipient:</b> Babakhanov S. S. ({recipient})\n\n"
-            "2️⃣ ⚠️ <b>REQUIRED:</b> Include your code in the transfer comment: <code>{code}</code>\n\n"
             "3️⃣ Send your <b>payment receipt screenshot</b> right here:"
         ),
         "receipt_sent": "⏳ Receipt sent for manual review! Activation takes 1–5 minutes.",
@@ -272,7 +272,7 @@ UI = {
         "fac_law": "⚖️ 法律与经济",
         "fac_hum": "📚 人文与语言",
         "photo_wait": "🔍 正在识别图片...",
-        "receipt_checking": "🔍 正在自动核验付款凭证...",
+        "receipt_checking": "🔍 正在自动核验付款金额与凭证...",
         "receipt_duplicate": "⛔ <b>该付款凭证已被使用过！</b>\n禁止重复使用同一张截图。",
         "free_left_msg": "\n\n<i>🎁 剩余免费次数：{n} / 3</i>",
         "daily_cap": "⏳ 今日 PRO 额度（每日{n}次）已用完。",
@@ -288,11 +288,11 @@ UI = {
         ),
         "plan_instr": (
             "💳 套餐：<b>{plan_name}</b>\n\n"
-            "1️⃣ 通过 SBP 向以下任一银行转账 <b>{price}</b>：\n"
+            "1️⃣ ⚠️ 请转账<b>准确金额（含小数）：<code>{exact_price}</code> ₽</b>\n\n"
+            "2️⃣ 通过 SBP 向以下任一银行转账：\n"
             "🟢 <b>Sberbank（储蓄银行）：</b> <code>{sber}</code>\n"
             "🔵 <b>Ozon Bank：</b> <code>{ozon}</code>\n"
             "👤 <b>收款人：</b> {recipient}\n\n"
-            "2️⃣ ⚠️ <b>必填：</b>请在转账附言中填写您的验证码：<code>{code}</code>\n\n"
             "3️⃣ 请直接在此发送<b>付款截图</b>："
         ),
         "receipt_sent": "⏳ 凭证已提交人工审核！通常1–5分钟内开通。",
@@ -410,17 +410,17 @@ async def register_receipt(uid: int, file_uid: str, fingerprint: str, days: int,
     except Exception as e:
         logging.error(f"Register receipt err: {e}")
 
-async def verify_receipt_with_ai(b64_img: str, expected_amount: int, expected_code: str) -> dict:
+async def verify_receipt_with_ai(b64_img: str, expected_amount: float) -> dict:
     prompt = (
         f"Analyze this Russian bank transfer receipt screenshot (Sberbank / Ozon Bank / SBP). "
         f"Check carefully:\n"
         f"1. Is it a completed/successful money transfer receipt?\n"
-        f"2. What is the exact transferred amount in rubles (number only)? Expected: {expected_amount}.\n"
+        f"2. Read the exact transferred amount with kopecks (e.g. 349.24 or 349,24). Expected amount: {expected_amount:.2f}. "
+        f"Set amount_ok=true ONLY if the exact rubles and kopecks match {expected_amount:.2f}!\n"
         f"3. Is the recipient Babakhanov (Бабаханов) or phone ending in 9660 or 5673?\n"
-        f"4. Is the payment code '{expected_code}' (or digits '{expected_code.replace('#', '')}') visible in the comment/message?\n"
-        f"5. Extract transaction date & time string (e.g. '23.12.2026 07:15') or transaction ID to form a unique fingerprint.\n"
+        f"4. Extract transaction date & time string (e.g. '23.12.2026_07:25_{expected_amount:.2f}') or document/receipt number to form a unique fingerprint.\n"
         f"Respond ONLY with valid JSON: "
-        f'{{"is_receipt": true, "amount_ok": true, "recipient_ok": true, "code_ok": true, "fingerprint": "2026-12-23_07:15_349", "summary": "brief note"}}'
+        f'{{"is_receipt": true, "amount_ok": true, "recipient_ok": true, "detected_amount": "349.24", "fingerprint": "2026-12-23_07:25_349.24", "summary": "brief note"}}'
     )
     try:
         resp = await client.chat.completions.create(
@@ -442,7 +442,7 @@ async def verify_receipt_with_ai(b64_img: str, expected_amount: int, expected_co
             return json.loads(raw[start:end])
     except Exception as e:
         logging.warning(f"AI receipt check err: {e}")
-    return {"is_receipt": False, "amount_ok": False, "recipient_ok": False, "code_ok": False, "fingerprint": "", "summary": "AI parse failed"}
+    return {"is_receipt": False, "amount_ok": False, "recipient_ok": False, "detected_amount": "?", "fingerprint": "", "summary": "AI parse failed"}
 
 def has_active_pro(user: dict) -> bool:
     if ADMIN_ID and user.get("user_id") == ADMIN_ID:
@@ -595,18 +595,20 @@ async def cb_choose_plan(call: types.CallbackQuery):
     plan = PLANS.get(days, PLANS[30])
     key = f"label_{lang}" if f"label_{lang}" in plan else "label_ru"
 
-    code = f"#{random.randint(1000, 9999)}"
-    pending_pay[uid] = {"days": days, "code": code, "amount": plan["amount"], "price": plan["price"]}
+    kopecks = random.randint(11, 98)
+    exact_amount = round(plan["base"] + kopecks / 100.0, 2)
+    exact_str = f"{exact_amount:.2f}"
+
+    pending_pay[uid] = {"days": days, "exact_amount": exact_amount, "price_str": f"{exact_str} ₽"}
     user_state[uid] = "wait_receipt"
 
     await call.message.answer(
         UI[lang]["plan_instr"].format(
             plan_name=plan[key],
-            price=plan["price"],
+            exact_price=exact_str,
             sber=SBER_PHONE,
             ozon=OZON_PHONE,
-            recipient=RECIPIENT_NAME,
-            code=code
+            recipient=RECIPIENT_NAME
         ),
         parse_mode="HTML"
     )
@@ -690,10 +692,9 @@ async def handle_photo(message: types.Message):
 
     if user_state.get(uid) == "wait_receipt":
         user_state[uid] = None
-        pay_info = pending_pay.get(uid, {"days": 30, "code": "#0000", "amount": 349, "price": "349 ₽"})
+        pay_info = pending_pay.get(uid, {"days": 30, "exact_amount": 349.00, "price_str": "349.00 ₽"})
         days = pay_info["days"]
-        code = pay_info["code"]
-        expected_amount = pay_info["amount"]
+        expected_amount = pay_info["exact_amount"]
 
         photo = message.photo[-1]
         file_uid = photo.file_unique_id
@@ -710,20 +711,19 @@ async def handle_photo(message: types.Message):
             with open(rcp_path, "rb") as f:
                 b64_rcp = base64.b64encode(f.read()).decode("utf-8")
 
-            ai_res = await verify_receipt_with_ai(b64_rcp, expected_amount, code)
+            ai_res = await verify_receipt_with_ai(b64_rcp, expected_amount)
             fp = str(ai_res.get("fingerprint", "")).strip()
 
             if fp and await is_receipt_duplicate(file_uid, fp):
                 await check_msg.edit_text(u["receipt_duplicate"], parse_mode="HTML")
                 return
 
-            await register_receipt(uid, file_uid, fp, days, pay_info["price"])
+            await register_receipt(uid, file_uid, fp, days, pay_info["price_str"])
 
             auto_approved = (
                 ai_res.get("is_receipt") is True
                 and ai_res.get("amount_ok") is True
                 and ai_res.get("recipient_ok") is True
-                and ai_res.get("code_ok") is True
             )
 
             uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
@@ -742,7 +742,7 @@ async def handle_photo(message: types.Message):
                         caption=(
                             f"🤖✅ <b>АВТО-ОПЛАТА ПОДТВЕРЖДЕНА ИИ!</b>\n"
                             f"Студент: {uname} (ID: <code>{uid}</code>)\n"
-                            f"Тариф: <b>{days} дн. ({pay_info['price']})</b> | Код: <code>{code}</code>\n"
+                            f"Тариф: <b>{days} дн. ({pay_info['price_str']})</b>\n"
                             f"Отпечаток: <code>{fp}</code>"
                         ),
                         parse_mode="HTML",
@@ -763,9 +763,9 @@ async def handle_photo(message: types.Message):
                         chat_id=ADMIN_ID,
                         photo=photo.file_id,
                         caption=(
-                            f"💳 <b>Новый чек на ручную проверку ({RECIPIENT_NAME})</b>\n"
+                            f"💳 <b>Чек на ручную проверку ({RECIPIENT_NAME})</b>\n"
                             f"Студент: {uname} (ID: <code>{uid}</code>)\n"
-                            f"Тариф: <b>{days} дн. ({pay_info['price']})</b> | Ожидался код: <code>{code}</code>\n"
+                            f"Ожидалось: <b>{pay_info['price_str']}</b> | Найдено: <b>{ai_res.get('detected_amount', '?')}</b>\n"
                             f"Комментарий ИИ: <i>{ai_res.get('summary', '')}</i>"
                         ),
                         parse_mode="HTML",
@@ -924,7 +924,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI Auto-Receipt Verification & Anti-Duplicate is running!")
+    return web.Response(text="Ustod-AI Exact-Kopecks Auto-Verification is running!")
 
 async def main():
     app = web.Application()
