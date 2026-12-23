@@ -55,8 +55,8 @@ LANG_NAMES = {
 
 UI = {
     "ru": {
-        "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎁 Тебе доступно <b>3 бесплатных разбора</b>!\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь вопрос текстом, голосом или <b>фото/скриншот билета</b>.",
-        "welcome_insta": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Бонус по ссылке из Instagram активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь любой билет, тест или задачу:",
+        "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь любой билет, тест, голос или задачу:",
+        "welcome_trial": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Подарок активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь любой билет, тест или задачу:",
         "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание:",
         "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, конспект или фото билета!",
         "mode_answer": "💡 Полный ответ",
@@ -83,7 +83,7 @@ UI = {
         "wish_prompt": "✍️ Напиши одним сообщением, что стоит <b>добавить или убрать</b> в Устод-AI (или отправь «Отмена»):",
         "wish_thanks": "✅ Спасибо! Твоё пожелание передано создателю бота.",
         "paywall": (
-            "⭐ <b>Подписка Устод-AI PRO (без очередей и ограничений)</b>\n\n"
+            "🔒 <b>Бесплатные 3 дня PRO-доступа закончились!</b>\n\n"
             "Обычный исполнитель берёт <b>15 000 – 30 000 ₽</b> за сессию, а с <b>Устод-AI</b> ты закрываешь все предметы в десятки раз дешевле:\n\n"
             "• ⚡ <b>7 дней (Экспресс)</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 дней (Сессия PRO)</b> — <b>349 ₽</b>\n"
@@ -106,8 +106,8 @@ UI = {
         "err": "⚠️ Не удалось распознать изображение. Попробуй обрезать скриншот поближе к тексту вопроса и отправить снова!"
     },
     "tj": {
-        "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎁 Ту <b>3 ҳалли ройгон</b> дорӣ!\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз ё <b>акси билетро</b> фирист.",
-        "welcome_insta": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа аз Instagram фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет ё масъаларо фирист:",
+        "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз ё <b>акси билетро</b> фирист.",
+        "welcome_trial": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет ё масъаларо фирист:",
         "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супоришро фирист:",
         "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол ё акси билетро фирист!",
         "mode_answer": "💡 Ҷавоби пурра",
@@ -134,7 +134,7 @@ UI = {
         "wish_prompt": "✍️ Бо як паём навис, ки дар Устод-AI чӣ бояд <b>илова ё хориҷ</b> карда шавад:",
         "wish_thanks": "✅ Ташаккур! Пешниҳоди ту ба созандаи бот фиристода шуд.",
         "paywall": (
-            "⭐ <b>Обунаи Устод-AI PRO</b>\n\n"
+            "🔒 <b>3 рӯзи ройгони PRO ба охир расид!</b>\n\n"
             "Таърифаи мувофиқро интихоб кун:\n\n"
             "• ⚡ <b>7 рӯз</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 рӯз (Сессия)</b> — <b>349 ₽</b>\n"
@@ -156,8 +156,8 @@ UI = {
         "err": "⚠️ Акс хонда нашуд. Лутфан скриншотро наздиктар ба матни савол бурида, дубора фиристед!"
     },
     "uz": {
-        "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎁 Sizda <b>3 ta bepul yechim</b> bor!\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz yoki <b>bilet rasmini</b> yuboring.",
-        "welcome_insta": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Instagram havolasi orqali bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet yoki masalani yuboring:",
+        "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz yoki <b>bilet rasmini</b> yuboring.",
+        "welcome_trial": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet yoki masalani yuboring:",
         "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq yuboring:",
         "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol yoki bilet rasmini yuboring!",
         "mode_answer": "💡 To'liq javob",
@@ -184,7 +184,7 @@ UI = {
         "wish_prompt": "✍️ Ustod-AI ga nima <b>qo'shish yoki olib tashlash</b> kerakligini yozing:",
         "wish_thanks": "✅ Rahmat! Taklifingiz bot yaratuvchisiga yuborildi.",
         "paywall": (
-            "⭐ <b>Ustod-AI PRO Obunasi</b>\n\n"
+            "🔒 <b>3 kunlik bepul PRO tugadi!</b>\n\n"
             "Qulay tarifni tanlang:\n\n"
             "• ⚡ <b>7 kun</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 kun (Sessiya)</b> — <b>349 ₽</b>\n"
@@ -206,8 +206,8 @@ UI = {
         "err": "⚠️ Rasm o'qilmadi. Savol matnini yaqinroq qilib kesib (obrezka), qayta yuboring!"
     },
     "en": {
-        "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎁 You have <b>3 free solutions</b>!\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, or <b>exam photo</b>.",
-        "welcome_insta": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Instagram bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, test, or problem:",
+        "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, or <b>exam photo</b>.",
+        "welcome_trial": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Welcome bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, test, or problem:",
         "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question:",
         "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question or exam photo!",
         "mode_answer": "💡 Full Answer",
@@ -234,7 +234,7 @@ UI = {
         "wish_prompt": "✍️ Write what we should <b>add or remove</b> in Ustod-AI:",
         "wish_thanks": "✅ Thank you! Your feedback has been sent to the creator.",
         "paywall": (
-            "⭐ <b>Ustod-AI PRO Subscription</b>\n\n"
+            "🔒 <b>Your 3-day free PRO trial has ended!</b>\n\n"
             "Choose a plan for your exams:\n\n"
             "• ⚡ <b>7 days</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30 days (Exam Session)</b> — <b>349 ₽</b>\n"
@@ -256,8 +256,8 @@ UI = {
         "err": "⚠️ Could not read image. Please crop closer to the question text and send again!"
     },
     "zh": {
-        "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎁 你拥有 <b>3次免费解答</b>！\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音或<b>考题照片</b>。",
-        "welcome_insta": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>Instagram 专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题或照片：",
+        "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音或<b>考题照片</b>。",
+        "welcome_trial": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>新人专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题或照片：",
         "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目：",
         "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题或考题照片！",
         "mode_answer": "💡 完整解答",
@@ -284,7 +284,7 @@ UI = {
         "wish_prompt": "✍️ 请留言告诉我们希望在 Ustod-AI 中<b>增加或删除</b>什么功能：",
         "wish_thanks": "✅ 谢谢！你的建议已发送给开发者。",
         "paywall": (
-            "⭐ <b>Ustod-AI PRO 订阅套餐</b>\n\n"
+            "🔒 <b>3天免费 PRO 试用已结束！</b>\n\n"
             "请选择考试季套餐：\n\n"
             "• ⚡ <b>7天体验</b> — <b>199 ₽</b>\n"
             "• 🔥 <b>30天考试季</b> — <b>349 ₽</b>\n"
@@ -337,7 +337,7 @@ async def get_user(uid: int) -> tuple[dict, bool]:
         "faculty": "it",
         "mode": "answer",
         "history": [],
-        "free_left": 3,
+        "free_left": 0,
         "pro_until": None,
         "source": "organic"
     }
@@ -352,7 +352,7 @@ async def get_user(uid: int) -> tuple[dict, bool]:
                             is_new = False
                             row = rows[0]
                             if row.get("free_left") is None:
-                                row["free_left"] = 3
+                                row["free_left"] = 0
                             data.update(row)
         except Exception as e:
             logging.error(f"DB load err: {e}")
@@ -369,7 +369,7 @@ async def save_user(uid: int):
         "lang": data["lang"],
         "faculty": data["faculty"],
         "mode": data["mode"],
-        "free_left": data.get("free_left", 3),
+        "free_left": data.get("free_left", 0),
         "pro_until": data.get("pro_until"),
         "source": data.get("source", "organic"),
         "history": (data.get("history") or [])[-12:]
@@ -574,7 +574,7 @@ async def consume_quota(uid: int, user: dict) -> str:
         today_key = (uid, date.today().isoformat())
         daily_usage[today_key] = daily_usage.get(today_key, 0) + 1
         return ""
-    left = max(0, user.get("free_left", 3) - 1)
+    left = max(0, user.get("free_left", 0) - 1)
     user["free_left"] = left
     await save_user(uid)
     return UI[user["lang"]]["free_left_msg"].format(n=left)
@@ -587,21 +587,22 @@ async def cmd_start(message: types.Message, command: CommandObject):
     user, is_new = await get_user(uid)
 
     ref_arg = (command.args or "").strip().lower()
-    insta_bonus_given = False
+    trial_given = False
 
-    if ref_arg == "insta" and user.get("source") != "insta":
+    if is_new:
+        user["source"] = ref_arg[:30] if ref_arg else "organic"
+        user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+        trial_given = True
+        await save_user(uid)
+    elif ref_arg == "insta" and user.get("source") != "insta":
         user["source"] = "insta"
         if not has_active_pro(user):
             user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
-            insta_bonus_given = True
-        await save_user(uid)
-    elif is_new:
-        if ref_arg:
-            user["source"] = ref_arg[:30]
+            trial_given = True
         await save_user(uid)
 
     u = UI.get(user["lang"], UI["ru"])
-    welcome_text = u["welcome_insta"] if insta_bonus_given else u["welcome"]
+    welcome_text = u["welcome_trial"] if trial_given else u["welcome"]
     await message.answer(welcome_text, parse_mode="HTML", reply_markup=lang_inline_kb())
 
 @dp.message(F.text.startswith("/vip"))
@@ -960,7 +961,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI v2.5 (5 Languages + Instagram Bonus + Auto-Receipts) is running!")
+    return web.Response(text="Ustod-AI v2.6 (3-Day Free Trial for All New Users) is running!")
 
 async def main():
     app = web.Application()
