@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone, date
 import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandStart, CommandObject
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 from openai import AsyncOpenAI
 
@@ -56,6 +56,7 @@ LANG_NAMES = {
 UI = {
     "ru": {
         "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎁 Тебе доступно <b>3 бесплатных разбора</b>!\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь вопрос текстом, голосом или <b>фото/скриншот билета</b>.",
+        "welcome_insta": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Бонус по ссылке из Instagram активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь любой билет, тест или задачу:",
         "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание:",
         "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, конспект или фото билета!",
         "mode_answer": "💡 Полный ответ",
@@ -106,6 +107,7 @@ UI = {
     },
     "tj": {
         "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎁 Ту <b>3 ҳалли ройгон</b> дорӣ!\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз ё <b>акси билетро</b> фирист.",
+        "welcome_insta": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа аз Instagram фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет ё масъаларо фирист:",
         "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супоришро фирист:",
         "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол ё акси билетро фирист!",
         "mode_answer": "💡 Ҷавоби пурра",
@@ -155,6 +157,7 @@ UI = {
     },
     "uz": {
         "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎁 Sizda <b>3 ta bepul yechim</b> bor!\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz yoki <b>bilet rasmini</b> yuboring.",
+        "welcome_insta": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Instagram havolasi orqali bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet yoki masalani yuboring:",
         "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq yuboring:",
         "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol yoki bilet rasmini yuboring!",
         "mode_answer": "💡 To'liq javob",
@@ -204,6 +207,7 @@ UI = {
     },
     "en": {
         "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎁 You have <b>3 free solutions</b>!\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, or <b>exam photo</b>.",
+        "welcome_insta": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Instagram bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, test, or problem:",
         "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question:",
         "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question or exam photo!",
         "mode_answer": "💡 Full Answer",
@@ -253,6 +257,7 @@ UI = {
     },
     "zh": {
         "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎁 你拥有 <b>3次免费解答</b>！\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音或<b>考题照片</b>。",
+        "welcome_insta": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>Instagram 专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题或照片：",
         "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目：",
         "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题或考题照片！",
         "mode_answer": "💡 完整解答",
@@ -322,10 +327,21 @@ def sb_headers():
         h["Authorization"] = f"Bearer {key}"
     return h
 
-async def get_user(uid: int) -> dict:
+async def get_user(uid: int) -> tuple[dict, bool]:
+    """Возвращает (user_dict, is_new_user)"""
     if uid in user_cache:
-        return user_cache[uid]
-    data = {"user_id": uid, "lang": "ru", "faculty": "it", "mode": "answer", "history": [], "free_left": 3, "pro_until": None}
+        return user_cache[uid], False
+    is_new = True
+    data = {
+        "user_id": uid,
+        "lang": "ru",
+        "faculty": "it",
+        "mode": "answer",
+        "history": [],
+        "free_left": 3,
+        "pro_until": None,
+        "source": "organic"
+    }
     if SUPABASE_KEY.strip():
         url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/student_users?user_id=eq.{uid}&select=*"
         try:
@@ -334,6 +350,7 @@ async def get_user(uid: int) -> dict:
                     if r.status == 200:
                         rows = await r.json()
                         if rows:
+                            is_new = False
                             row = rows[0]
                             if row.get("free_left") is None:
                                 row["free_left"] = 3
@@ -341,7 +358,7 @@ async def get_user(uid: int) -> dict:
         except Exception as e:
             logging.error(f"DB load err: {e}")
     user_cache[uid] = data
-    return data
+    return data, is_new
 
 async def save_user(uid: int):
     data = user_cache.get(uid)
@@ -355,6 +372,7 @@ async def save_user(uid: int):
         "mode": data["mode"],
         "free_left": data.get("free_left", 3),
         "pro_until": data.get("pro_until"),
+        "source": data.get("source", "organic"),
         "history": (data.get("history") or [])[-12:]
     }
     try:
@@ -560,13 +578,30 @@ async def consume_quota(uid: int, user: dict) -> str:
     return UI[user["lang"]]["free_left_msg"].format(n=left)
 
 @dp.message(CommandStart())
-async def cmd_start(message: types.Message):
+async def cmd_start(message: types.Message, command: CommandObject):
     uid = message.from_user.id
     user_state[uid] = None
     user_cache.pop(uid, None)
-    user = await get_user(uid)
+    user, is_new = await get_user(uid)
+
+    ref_arg = (command.args or "").strip().lower()
+    insta_bonus_given = False
+
+    # Если человек перешёл по ссылке из Instagram (?start=insta) и ещё не получал этот бонус
+    if ref_arg == "insta" and user.get("source") != "insta":
+        user["source"] = "insta"
+        if not has_active_pro(user):
+            user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+            insta_bonus_given = True
+        await save_user(uid)
+    elif is_new:
+        if ref_arg:
+            user["source"] = ref_arg[:30]
+        await save_user(uid)
+
     u = UI.get(user["lang"], UI["ru"])
-    await message.answer(u["welcome"], parse_mode="HTML", reply_markup=lang_inline_kb())
+    welcome_text = u["welcome_insta"] if insta_bonus_given else u["welcome"]
+    await message.answer(welcome_text, parse_mode="HTML", reply_markup=lang_inline_kb())
 
 @dp.message(F.text.startswith("/vip"))
 async def cmd_vip(message: types.Message):
@@ -577,7 +612,7 @@ async def cmd_vip(message: types.Message):
         await message.answer("Использование: <code>/vip ID_ПОЛЬЗОВАТЕЛЯ</code>", parse_mode="HTML")
         return
     target_uid = int(parts[1])
-    target_user = await get_user(target_uid)
+    target_user, _ = await get_user(target_uid)
     target_user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
     await save_user(target_uid)
     await message.answer(f"✅ Безлимит на 365 дней выдан пользователю <code>{target_uid}</code>!", parse_mode="HTML")
@@ -590,7 +625,7 @@ async def cmd_vip(message: types.Message):
 async def cb_choose_plan(call: types.CallbackQuery):
     uid = call.from_user.id
     days = int(call.data.split("_")[1])
-    user = await get_user(uid)
+    user, _ = await get_user(uid)
     lang = user["lang"]
     plan = PLANS.get(days, PLANS[30])
     key = f"label_{lang}" if f"label_{lang}" in plan else "label_ru"
@@ -623,7 +658,7 @@ async def cb_approve_pro(call: types.CallbackQuery):
     target_uid = int(parts[1])
     days = int(parts[2]) if len(parts) > 2 else 30
 
-    target_user = await get_user(target_uid)
+    target_user, _ = await get_user(target_uid)
     target_user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
     await save_user(target_uid)
 
@@ -647,7 +682,7 @@ async def cb_reject_pro(call: types.CallbackQuery):
         await call.answer("Нет доступа", show_alert=True)
         return
     target_uid = int(call.data.split("_")[1])
-    target_user = await get_user(target_uid)
+    target_user, _ = await get_user(target_uid)
     target_user["pro_until"] = None
     await save_user(target_uid)
 
@@ -665,7 +700,7 @@ async def cb_reject_pro(call: types.CallbackQuery):
 async def cb_set_lang(call: types.CallbackQuery):
     uid = call.from_user.id
     lang = call.data.split("_")[1]
-    user = await get_user(uid)
+    user, _ = await get_user(uid)
     user["lang"] = lang
     await save_user(uid)
     u = UI[lang]
@@ -677,7 +712,7 @@ async def cb_set_lang(call: types.CallbackQuery):
 async def cb_set_fac(call: types.CallbackQuery):
     uid = call.from_user.id
     fac = call.data.split("_")[1]
-    user = await get_user(uid)
+    user, _ = await get_user(uid)
     user["faculty"] = fac
     await save_user(uid)
     u = UI[user["lang"]]
@@ -687,7 +722,7 @@ async def cb_set_fac(call: types.CallbackQuery):
 @dp.message(F.photo)
 async def handle_photo(message: types.Message):
     uid = message.from_user.id
-    user = await get_user(uid)
+    user, _ = await get_user(uid)
     u = UI[user["lang"]]
 
     if user_state.get(uid) == "wait_receipt":
@@ -819,7 +854,7 @@ async def handle_photo(message: types.Message):
 @dp.message(F.voice)
 async def handle_voice(message: types.Message):
     uid = message.from_user.id
-    user = await get_user(uid)
+    user, _ = await get_user(uid)
     u = UI[user["lang"]]
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
@@ -843,7 +878,7 @@ async def handle_voice(message: types.Message):
 
 async def process_text_query(message: types.Message, text: str):
     uid = message.from_user.id
-    user = await get_user(uid)
+    user, _ = await get_user(uid)
     lang = user["lang"]
     u = UI[lang]
 
@@ -924,7 +959,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI Exact-Kopecks Auto-Verification is running!")
+    return web.Response(text="Ustod-AI with Instagram 3-Day Bonus & Kopecks Verification is running!")
 
 async def main():
     app = web.Application()
