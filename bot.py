@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import random
 import base64
@@ -37,6 +38,7 @@ client = AsyncOpenAI(
 )
 
 user_cache = {}
+photo_cache = {}     # (file_unique_id, lang, mode, caption) -> reply (чтобы одно и то же фото давало 100% одинаковый ответ)
 user_state = {}      # 'feedback' | 'wait_receipt' | None
 pending_pay = {}     # uid -> {"days": int, "exact_amount": float, "price_str": str}
 daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
@@ -77,7 +79,7 @@ UI = {
         "fac_med": "🩺 Медицина и биология",
         "fac_law": "⚖️ Право и экономика",
         "fac_hum": "📚 Гуманитарные и языки",
-        "photo_wait": "🔍 Читаю скриншот и готовлю разбор...",
+        "photo_wait": "🔍 Читаю скриншот в высоком качестве и проверяю решение...",
         "doc_wait": "📄 Читаю файл и готовлю разбор...",
         "doc_unsupported": "⚠️ Поддерживаются файлы форматов <b>.pdf</b>, <b>.docx</b> и <b>.txt</b> (до 15 МБ).",
         "doc_empty": "⚠️ Не удалось извлечь текст из файла (возможно, внутри отсканированные картинки — отправь их как фото).",
@@ -108,7 +110,7 @@ UI = {
         "receipt_sent": "⏳ Чек отправлен на ручную проверку. Обычно активация занимает 1–5 минут.",
         "pro_activated": "🎉 <b>Тариф Устод-AI PRO активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты, файлы и тесты!",
         "pro_rejected": "❌ Оплата по чеку не подтверждена или доступ отозван. Проверь перевод и отправь корректный скриншот.",
-        "err": "⚠️ Не удалось обработать запрос. Попробуй ещё раз через пару секунд!"
+        "err": "⚠️ Сервер перегружен, попробуй отправить это же сообщение ещё раз через 3 секунды!"
     },
     "tj": {
         "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз, акс ё <b>файл (.pdf, .docx, .txt)</b> фирист.",
@@ -131,7 +133,7 @@ UI = {
         "fac_med": "🩺 Тиб ва биология",
         "fac_law": "⚖️ Ҳуқуқ ва иқтисод",
         "fac_hum": "📚 Илмҳои гуманитарӣ ва забонҳо",
-        "photo_wait": "🔍 Аксро мехонам...",
+        "photo_wait": "🔍 Аксро бо сифати баланд мехонам...",
         "doc_wait": "📄 Файлро мехонам ва ҷавоб омода мекунам...",
         "doc_unsupported": "⚠️ Танҳо файлҳои <b>.pdf</b>, <b>.docx</b> ва <b>.txt</b> қабул карда мешаванд.",
         "doc_empty": "⚠️ Аз файл матн ёфт нашуд (агар дарунаш расм бошад, онро ҳамчун акс фиристед).",
@@ -161,7 +163,7 @@ UI = {
         "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
         "pro_activated": "🎉 <b>Таърифаи Устод-AI PRO барои {days} рӯз фаъол шуд!</b>",
         "pro_rejected": "❌ Пардохт тасдиқ нашуд. Лутфан чеки дурустро фиристед.",
-        "err": "⚠️ Хатогӣ рӯй дод. Лутфан дубора кӯшиш кунед!"
+        "err": "⚠️ Сервер банд аст, лутфан пас аз 3 сония дубора фиристед!"
     },
     "uz": {
         "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz, rasm yoki <b>fayl (.pdf, .docx, .txt)</b> yuboring.",
@@ -184,7 +186,7 @@ UI = {
         "fac_med": "🩺 Tibbiyot va biologiya",
         "fac_law": "⚖️ Huquq va iqtisodiyot",
         "fac_hum": "📚 Gumanitar fanlar va tillar",
-        "photo_wait": "🔍 Rasmni o'qiyapman...",
+        "photo_wait": "🔍 Rasmni yuqori sifatda o'qiyapman...",
         "doc_wait": "📄 Faylni o'qib javob tayyorlayapman...",
         "doc_unsupported": "⚠️ Faqat <b>.pdf</b>, <b>.docx</b> va <b>.txt</b> fayllar qo'llab-quvvatlanadi.",
         "doc_empty": "⚠️ Fayldan matn topilmadi (agar ichida rasm bo'lsa, uni rasm sifatida yuboring).",
@@ -214,7 +216,7 @@ UI = {
         "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
         "pro_activated": "🎉 <b>Ustod-AI PRO tarifi {days} kunga faollashtirildi!</b>",
         "pro_rejected": "❌ To'lov tasdiqlanmadi. To'g'ri chek rasmini yuboring.",
-        "err": "⚠️ Xatolik yuz berdi. Qayta urinib ko'ring!"
+        "err": "⚠️ Server band, iltimos 3 soniyadan keyin qayta yuboring!"
     },
     "en": {
         "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, photo, or <b>file (.pdf, .docx, .txt)</b>.",
@@ -237,7 +239,7 @@ UI = {
         "fac_med": "🩺 Medicine & Biology",
         "fac_law": "⚖️ Law & Economics",
         "fac_hum": "📚 Humanities & Languages",
-        "photo_wait": "🔍 Reading image...",
+        "photo_wait": "🔍 Reading image in high resolution...",
         "doc_wait": "📄 Reading document and preparing solution...",
         "doc_unsupported": "⚠️ Supported file formats: <b>.pdf</b>, <b>.docx</b>, and <b>.txt</b> (up to 15 MB).",
         "doc_empty": "⚠️ Could not extract text from this file (if it contains scanned images, send them as photos).",
@@ -267,7 +269,7 @@ UI = {
         "receipt_sent": "⏳ Receipt sent for manual review! Activation takes 1–5 minutes.",
         "pro_activated": "🎉 <b>Ustod-AI PRO activated for {days} days!</b>",
         "pro_rejected": "❌ Payment could not be verified. Please send a valid screenshot.",
-        "err": "⚠️ Could not process request. Please try again!"
+        "err": "⚠️ Server busy, please resend in 3 seconds!"
     },
     "zh": {
         "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音、考题照片或<b>文档 (.pdf, .docx, .txt)</b>。",
@@ -290,7 +292,7 @@ UI = {
         "fac_med": "🩺 医学与生物",
         "fac_law": "⚖️ 法律与经济",
         "fac_hum": "📚 人文与语言",
-        "photo_wait": "🔍 正在识别图片...",
+        "photo_wait": "🔍 正在高清识别图片...",
         "doc_wait": "📄 正在读取文档并生成解答...",
         "doc_unsupported": "⚠️ 仅支持 <b>.pdf</b>、<b>.docx</b> 和 <b>.txt</b> 格式文件（15MB以内）。",
         "doc_empty": "⚠️ 无法从文档中提取文字（若为扫描图片请直接发送照片）。",
@@ -320,7 +322,7 @@ UI = {
         "receipt_sent": "⏳ 凭证已提交人工审核！通常1–5分钟内开通。",
         "pro_activated": "🎉 <b>Ustod-AI PRO 套餐已开通 {days} 天！</b>",
         "pro_rejected": "❌ 付款未通过核验，请发送正确的转账截图。",
-        "err": "⚠️ 处理失败，请稍后重试！"
+        "err": "⚠️ 服务器繁忙，请3秒后重新发送！"
     }
 }
 
@@ -343,6 +345,26 @@ def sb_headers():
     if key.startswith("eyJ"):
         h["Authorization"] = f"Bearer {key}"
     return h
+
+def sanitize_html(text: str) -> str:
+    """Экранирует случайные символы < и > в формулах/коде, сохраняя разрешённые теги Telegram."""
+    allowed = ("b", "i", "u", "s", "code", "pre")
+    placeholders = {}
+    idx = 0
+
+    def repl(match):
+        nonlocal idx
+        key = f"__TG_TAG_{idx}__"
+        placeholders[key] = match.group(0)
+        idx += 1
+        return key
+
+    pattern = re.compile(r"</?(?:" + "|".join(allowed) + r")>", re.IGNORECASE)
+    temp = pattern.sub(repl, text)
+    temp = temp.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    for k, v in placeholders.items():
+        temp = temp.replace(k, v)
+    return temp
 
 async def get_user(uid: int) -> tuple[dict, bool]:
     if uid in user_cache:
@@ -466,7 +488,7 @@ async def verify_receipt_with_ai(b64_img: str, expected_amount: float) -> dict:
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}}
                 ]
             }],
-            temperature=0.1,
+            temperature=0.0,
             max_tokens=300
         )
         raw = (resp.choices[0].message.content or "").strip()
@@ -506,20 +528,16 @@ def extract_text_from_file(path: str, ext: str) -> str:
                 continue
     return "\n".join(text_parts).strip()
 
-async def send_long_message(message: types.Message, text: str, parse_mode: str = "HTML"):
+async def send_long_message(message: types.Message, text: str):
+    clean = sanitize_html(text)
     max_len = 4000
-    if len(text) <= max_len:
-        try:
-            await message.answer(text, parse_mode=parse_mode)
-        except Exception:
-            await message.answer(text)
-        return
-    chunks = [text[i:i + max_len] for i in range(0, len(text), max_len)]
+    chunks = [clean[i:i + max_len] for i in range(0, len(clean), max_len)]
     for ch in chunks:
         try:
-            await message.answer(ch, parse_mode=parse_mode)
+            await message.answer(ch, parse_mode="HTML")
         except Exception:
-            await message.answer(ch)
+            plain = re.sub(r"<[^>]+>", "", ch)
+            await message.answer(plain)
 
 def has_active_pro(user: dict) -> bool:
     if ADMIN_ID and user.get("user_id") == ADMIN_ID:
@@ -580,27 +598,27 @@ def build_system_prompt(user: dict) -> str:
         f"You are Ustod-AI, an elite university professor and personal exam mentor. "
         f"Field of expertise: {fac_prompt}\n"
         f"Task mode: {mode_prompt}\n\n"
-        f"ACCURACY & TRANSLATION PROTOCOL (CRITICAL):\n"
-        f"1. First, read and solve the problem internally in the ORIGINAL language of the image/document/text (e.g., Chinese, English, or Russian) to ensure 100% mathematical, logical, and academic accuracy.\n"
+        f"DETERMINISTIC ACCURACY & TRANSLATION PROTOCOL (CRITICAL):\n"
+        f"1. Carefully transcribe every single character, symbol, number, and option from the image/text in its ORIGINAL language first (internal reasoning only). Double-check all arithmetic and logic twice before concluding.\n"
         f"2. Do NOT output your internal scratchpad. Output the final response strictly in {target_lang}.\n"
-        f"3. When translating technical/academic terms into {target_lang} (especially Tajik or Uzbek), keep key international or original Chinese/English terms in parentheses (e.g., 'ҳадди функсия (极限 / limit)') so the student understands both the explanation in their native language and the exact term required by their foreign professor.\n"
-        f"4. If target language is Uzbek, use standard Uzbek Latin script by default, unless the user wrote their text prompt in Uzbek Cyrillic.\n"
-        f"5. For multiple-choice tests or numbered exam tickets, always state the exact question number and option letter/number first (e.g., 1. ✅ A), followed by a clear explanation in {target_lang}."
+        f"3. For multiple-choice questions, ignore any pre-selected checkmarks or circles on the screenshot — solve the question independently from scratch and state the exact correct option letter/number first (e.g., 1. ✅ A), followed by a step-by-step verification in {target_lang}.\n"
+        f"4. When translating technical/academic terms into {target_lang} (especially Tajik or Uzbek), keep key international or original Chinese/English terms in parentheses so the student knows both.\n"
+        f"5. If target language is Uzbek, use standard Uzbek Latin script by default, unless the user wrote their text prompt in Uzbek Cyrillic."
     )
 
 async def ask_llm(messages: list, is_vision: bool = False) -> str:
     models = (
-        ["qwen/qwen3.8-27b", "meta-models/muse-spark-open"]
+        ["qwen/qwen3.8-27b", "qwen/qwen3.8-27b", "meta-models/muse-spark-open"]
         if is_vision else
         ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
     )
     last_err = ""
-    for m in models:
+    for i, m in enumerate(models):
         try:
             resp = await client.chat.completions.create(
                 model=m,
                 messages=messages,
-                temperature=0.3,
+                temperature=0.0,
                 max_tokens=1800
             )
             txt = (resp.choices[0].message.content or "").strip()
@@ -608,7 +626,8 @@ async def ask_llm(messages: list, is_vision: bool = False) -> str:
                 return txt
         except Exception as e:
             last_err = f"{m}: {e}"
-            logging.warning(f"Model {m} failed: {e}")
+            logging.warning(f"Attempt {i+1} ({m}) failed: {e}")
+            await asyncio.sleep(0.8)
     raise Exception(last_err)
 
 async def check_quota_or_paywall(message: types.Message, user: dict) -> bool:
@@ -810,7 +829,6 @@ async def handle_document(message: types.Message):
             await wait_msg.edit_text(u["doc_empty"])
             return
 
-        # Ограничиваем объём текста до ~14 000 символов, чтобы уместиться в лимит токенов Groq
         clipped = extracted[:14000]
         user_task = message.caption or "Solve / summarize / answer all questions from this document clearly according to the current mode."
         prompt_text = f"User instruction: {user_task}\n\nDocument content ({doc.file_name}):\n{clipped}"
@@ -824,7 +842,7 @@ async def handle_document(message: types.Message):
         user["history"].append({"role": "assistant", "content": reply[:1500]})
         await save_user(uid)
         await wait_msg.delete()
-        await send_long_message(message, reply + quota_note, parse_mode="HTML")
+        await send_long_message(message, reply + quota_note)
     except Exception as e:
         logging.error(f"Doc err: {e}")
         await wait_msg.edit_text(u["err"])
@@ -927,36 +945,47 @@ async def handle_photo(message: types.Message):
     if not await check_quota_or_paywall(message, user):
         return
 
+    # Всегда берём максимальное разрешение фото (photo[-1]), чтобы мелкий текст и формулы не размывались
+    photo = message.photo[-1]
+    caption = (message.caption or "").strip()
+    cache_key = (photo.file_unique_id, user["lang"], user["mode"], user["faculty"], caption)
+
+    if cache_key in photo_cache:
+        quota_note = await consume_quota(uid, user)
+        await send_long_message(message, photo_cache[cache_key] + quota_note)
+        return
+
     wait_msg = await message.answer(u["photo_wait"])
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
     img_path = f"exam_{uid}_{message.message_id}.jpg"
     try:
-        photo = message.photo[-2] if len(message.photo) >= 2 else message.photo[-1]
         file_info = await bot.get_file(photo.file_id)
         await bot.download_file(file_info.file_path, img_path)
 
         with open(img_path, "rb") as f:
             b64_img = base64.b64encode(f.read()).decode("utf-8")
 
-        caption = message.caption or "Read all questions and options in this image carefully and give the exact correct answers with brief explanations."
+        prompt_caption = caption or "Read every question, formula, and option in this image carefully, solve from scratch, and give the exact correct answers with clear explanations."
         messages = [
             {"role": "system", "content": build_system_prompt(user)},
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": caption},
+                    {"type": "text", "text": prompt_caption},
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}}
                 ]
             }
         ]
         reply = await ask_llm(messages, is_vision=True)
+        photo_cache[cache_key] = reply
+
         quota_note = await consume_quota(uid, user)
-        user["history"].append({"role": "user", "content": f"[Photo task]: {caption}"})
+        user["history"].append({"role": "user", "content": f"[Photo task]: {prompt_caption}"})
         user["history"].append({"role": "assistant", "content": reply[:1500]})
         await save_user(uid)
         await wait_msg.delete()
-        await send_long_message(message, reply + quota_note, parse_mode="HTML")
+        await send_long_message(message, reply + quota_note)
     except Exception as e:
         logging.error(f"Photo err: {e}")
         await wait_msg.edit_text(u["err"])
@@ -975,67 +1004,4 @@ async def handle_voice(message: types.Message):
     try:
         file_info = await bot.get_file(message.voice.file_id)
         await bot.download_file(file_info.file_path, in_file)
-        with open(in_file, "rb") as af:
-            tr = await client.audio.transcriptions.create(
-                file=(in_file, af.read()),
-                model="whisper-large-v3-turbo"
-            )
-        text = tr.text.strip()
-        if text:
-            await process_text_query(message, text)
-    except Exception:
-        await message.answer(u["err"])
-    finally:
-        if os.path.exists(in_file):
-            os.remove(in_file)
-
-async def process_text_query(message: types.Message, text: str):
-    uid = message.from_user.id
-    user, _ = await get_user(uid)
-    lang = user["lang"]
-    u = UI[lang]
-
-    if user_state.get(uid) == "feedback":
-        user_state[uid] = None
-        if text.lower() not in ("отмена", "cancel", "бекор"):
-            uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
-            await save_feedback(uid, uname, lang, text)
-            if ADMIN_ID:
-                try:
-                    await bot.send_message(
-                        ADMIN_ID,
-                        f"💡 <b>Новое пожелание для Устод-AI</b>\nОт: {uname} (язык: {lang})\n\n{text}",
-                        parse_mode="HTML"
-                    )
-                except Exception:
-                    pass
-        await message.answer(u["wish_thanks"], reply_markup=main_kb(lang))
-        return
-
-    if text == u["btn_pro"]:
-        await message.answer(u["paywall"], parse_mode="HTML", reply_markup=paywall_kb(lang))
-        return
-    if text == u["btn_wish"]:
-        user_state[uid] = "feedback"
-        await message.answer(u["wish_prompt"], parse_mode="HTML")
-        return
-    if text == u["btn_lang"]:
-        await message.answer(u["choose_lang"], reply_markup=lang_inline_kb())
-        return
-    if text == u["btn_faculty"]:
-        await message.answer(u["choose_fac"], reply_markup=faculty_inline_kb(lang))
-        return
-    if text == u["btn_clear"]:
-        user["history"] = []
-        await save_user(uid)
-        await message.answer(u["cleared"], parse_mode="HTML", reply_markup=main_kb(lang))
-        return
-    if text == u["mode_answer"]:
-        user["mode"] = "answer"
-        await save_user(uid)
-        await message.answer(u["mode_switched"].format(mode=text), parse_mode="HTML")
-        return
-    if text == u["mode_cheat"]:
-        user["mode"] = "cheat"
-        await save_user(uid)
-        await message.
+        with open(in_file, "rb")
