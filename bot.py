@@ -328,7 +328,6 @@ def sb_headers():
     return h
 
 async def get_user(uid: int) -> tuple[dict, bool]:
-    """Возвращает (user_dict, is_new_user)"""
     if uid in user_cache:
         return user_cache[uid], False
     is_new = True
@@ -520,10 +519,13 @@ def build_system_prompt(user: dict) -> str:
     return (
         f"You are Ustod-AI, an elite university professor and personal exam mentor. "
         f"Field of expertise: {fac_prompt}\n"
-        f"Task mode: {mode_prompt}\n"
-        f"CRITICAL RULE: Even if the user's exam ticket, photo, or text is in another language, "
-        f"you MUST write your entire explanation and answer strictly in {target_lang}. "
-        f"If the image contains multiple-choice test questions, clearly list each question number and the exact correct option(s) with a brief explanation."
+        f"Task mode: {mode_prompt}\n\n"
+        f"ACCURACY & TRANSLATION PROTOCOL (CRITICAL):\n"
+        f"1. First, read and solve the problem internally in the ORIGINAL language of the image/text (e.g., Chinese, English, or Russian) to ensure 100% mathematical, logical, and academic accuracy.\n"
+        f"2. Do NOT output your internal scratchpad. Output the final response strictly in {target_lang}.\n"
+        f"3. When translating technical/academic terms into {target_lang} (especially Tajik or Uzbek), keep key international or original Chinese/English terms in parentheses (e.g., 'ҳадди функсия (极限 / limit)') so the student understands both the explanation in their native language and the exact term required by their foreign professor.\n"
+        f"4. If target language is Uzbek, use standard Uzbek Latin script by default, unless the user wrote their text prompt in Uzbek Cyrillic.\n"
+        f"5. For multiple-choice tests, always state the exact option letter/number first (e.g., ✅ A / B), followed by a clear explanation in {target_lang}."
     )
 
 async def ask_llm(messages: list, is_vision: bool = False) -> str:
@@ -587,7 +589,6 @@ async def cmd_start(message: types.Message, command: CommandObject):
     ref_arg = (command.args or "").strip().lower()
     insta_bonus_given = False
 
-    # Если человек перешёл по ссылке из Instagram (?start=insta) и ещё не получал этот бонус
     if ref_arg == "insta" and user.get("source") != "insta":
         user["source"] = "insta"
         if not has_active_pro(user):
@@ -959,7 +960,7 @@ async def handle_text(message: types.Message):
     await process_text_query(message, message.text)
 
 async def ping(request):
-    return web.Response(text="Ustod-AI with Instagram 3-Day Bonus & Kopecks Verification is running!")
+    return web.Response(text="Ustod-AI v2.5 (5 Languages + Instagram Bonus + Auto-Receipts) is running!")
 
 async def main():
     app = web.Application()
