@@ -27,7 +27,7 @@ SBER_PHONE = "+7 965 609-96-60"
 OZON_PHONE = "+7 965 068-56-73"
 RECIPIENT_NAME = "Бабаханов С. С."
 DAILY_PRO_LIMIT = 40
-BOT_VERSION = "v3.6"
+BOT_VERSION = "v3.7"
 # =================================================
 
 logging.basicConfig(level=logging.INFO)
@@ -40,11 +40,11 @@ client = AsyncOpenAI(
 )
 
 user_cache = {}
-photo_cache = {}       # (file_unique_id, lang, mode, faculty, caption) -> reply
-last_topic_cache = {}  # uid -> последний вопрос/ответ для озвучки
-user_state = {}        # 'feedback' | 'wait_receipt' | None
-pending_pay = {}       # uid -> {"days": int, "exact_amount": float, "price_str": str}
-daily_usage = {}       # (uid, "YYYY-MM-DD") -> count
+photo_cache = {}
+last_topic_cache = {}
+user_state = {}
+pending_pay = {}
+daily_usage = {}
 
 PLANS = {
     7: {"base": 199, "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
@@ -987,6 +987,4 @@ async def handle_document(message: types.Message):
         clipped = extracted[:14000]
         user_task = message.caption or "Solve / summarize / answer all questions from this document clearly according to the current mode."
         prompt_text = f"User instruction: {user_task}\n\nDocument content ({doc.file_name}):\n{clipped}"
-
-        reply = await ask_llm([
-            
+        msgs = [
