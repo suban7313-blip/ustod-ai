@@ -27,7 +27,7 @@ SBER_PHONE = "+7 965 609-96-60"
 OZON_PHONE = "+7 965 068-56-73"
 RECIPIENT_NAME = "Бабаханов С. С."
 DAILY_PRO_LIMIT = 40
-BOT_VERSION = "v3.5"
+BOT_VERSION = "v3.6"
 # =================================================
 
 logging.basicConfig(level=logging.INFO)
@@ -40,11 +40,11 @@ client = AsyncOpenAI(
 )
 
 user_cache = {}
-photo_cache = {}     # (file_unique_id, lang, mode, faculty, caption) -> reply
-last_topic_cache = {}  # uid -> последний вопрос/ответ для быстрой озвучки по кнопке
-user_state = {}      # 'feedback' | 'wait_receipt' | None
-pending_pay = {}     # uid -> {"days": int, "exact_amount": float, "price_str": str}
-daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
+photo_cache = {}       # (file_unique_id, lang, mode, faculty, caption) -> reply
+last_topic_cache = {}  # uid -> последний вопрос/ответ для озвучки
+user_state = {}        # 'feedback' | 'wait_receipt' | None
+pending_pay = {}       # uid -> {"days": int, "exact_amount": float, "price_str": str}
+daily_usage = {}       # (uid, "YYYY-MM-DD") -> count
 
 PLANS = {
     7: {"base": 199, "label_ru": "⚡ 7 дней — 199 ₽", "label_tj": "⚡ 7 рӯз — 199 ₽", "label_uz": "⚡ 7 kun — 199 ₽", "label_en": "⚡ 7 days — 199 ₽", "label_zh": "⚡ 7天 — 199 ₽"},
@@ -65,7 +65,7 @@ TTS_VOICES = {
     "uz": "uz-UZ-SardorNeural",
     "en": "en-US-AndrewNeural",
     "zh": "zh-CN-YunxiNeural",
-    "tj": "ru-RU-DmitryNeural"  # для таджикского озвучивается простым русским голосом наставника
+    "tj": "ru-RU-DmitryNeural"
 }
 
 UI = {
@@ -403,7 +403,6 @@ def sanitize_html(text: str) -> str:
     return temp
 
 def clean_for_speech(text: str) -> str:
-    """Очищает текст от HTML, звёздочек и спецсимволов для чистого произношения голосом."""
     no_tags = re.sub(r"<[^>]+>", " ", text)
     no_md = re.sub(r"[#*_`~|•✅🎓💡📝⚡🔥👑🎁]+", " ", no_tags)
     no_spaces = re.sub(r"\s+", " ", no_md).strip()
@@ -962,4 +961,32 @@ async def handle_document(message: types.Message):
     user, _ = await get_user(uid)
     u = UI[user["lang"]]
 
-    if not await
+    if not await check_quota_or_paywall(message, user):
+        return
+
+    doc = message.document
+    fname = (doc.file_name or "file.txt").lower()
+    ext = os.path.splitext(fname)[1]
+    if ext not in (".pdf", ".docx", ".txt") or (doc.file_size and doc.file_size > 15 * 1024 * 1024):
+        await message.answer(u["doc_unsupported"], parse_mode="HTML")
+        return
+
+    wait_msg = await message.answer(u["doc_wait"])
+    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+
+    doc_path = f"doc_{uid}_{message.message_id}{ext}"
+    try:
+        file_info = await bot.get_file(doc.file_id)
+        await bot.download_file(file_info.file_path, doc_path)
+
+        extracted = await asyncio.to_thread(extract_text_from_file, doc_path, ext)
+        if not extracted or len(extracted.strip()) < 5:
+            await wait_msg.edit_text(u["doc_empty"])
+            return
+
+        clipped = extracted[:14000]
+        user_task = message.caption or "Solve / summarize / answer all questions from this document clearly according to the current mode."
+        prompt_text = f"User instruction: {user_task}\n\nDocument content ({doc.file_name}):\n{clipped}"
+
+        reply = await ask_llm([
+            
