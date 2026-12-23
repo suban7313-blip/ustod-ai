@@ -3,3 +3,4 @@ openai
 aiohttp
 pypdf
 python-docx
+edge-tts
