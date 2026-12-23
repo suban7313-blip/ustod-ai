@@ -38,7 +38,7 @@ client = AsyncOpenAI(
 )
 
 user_cache = {}
-photo_cache = {}     # (file_unique_id, lang, mode, caption) -> reply (чтобы одно и то же фото давало 100% одинаковый ответ)
+photo_cache = {}     # (file_unique_id, lang, mode, faculty, caption) -> reply
 user_state = {}      # 'feedback' | 'wait_receipt' | None
 pending_pay = {}     # uid -> {"days": int, "exact_amount": float, "price_str": str}
 daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
@@ -61,6 +61,7 @@ UI = {
     "ru": {
         "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь текст, фото, голос или <b>файл с билетами (.pdf, .docx, .txt)</b>:",
         "welcome_trial": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Подарок активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь билет, тест, фото или <b>файл (.pdf, .docx, .txt)</b>:",
+        "welcome_back": "👋 С возвращением в <b>Устод-AI</b>! Твои настройки сохранены — отправляй вопрос, фото или файл!",
         "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание / файл:",
         "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, файл (.pdf/.docx) или фото билета!",
         "mode_answer": "💡 Полный ответ",
@@ -115,6 +116,7 @@ UI = {
     "tj": {
         "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз, акс ё <b>файл (.pdf, .docx, .txt)</b> фирист.",
         "welcome_trial": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет, акс ё <b>файл (.pdf, .docx)</b> фирист:",
+        "welcome_back": "👋 Хуш омадед ба <b>Устод-AI</b>! Танзимоти шумо нигоҳ дошта шудаанд — савол, акс ё файл фиристед!",
         "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супориш/файлро фирист:",
         "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол, файл (.pdf/.docx) ё акси билетро фирист!",
         "mode_answer": "💡 Ҷавоби пурра",
@@ -168,6 +170,7 @@ UI = {
     "uz": {
         "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz, rasm yoki <b>fayl (.pdf, .docx, .txt)</b> yuboring.",
         "welcome_trial": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet, rasm yoki <b>fayl (.pdf, .docx)</b> yuboring:",
+        "welcome_back": "👋 <b>Ustod-AI</b> ga xush kelibsiz! Sozlamalaringiz saqlangan — savol, rasm yoki fayl yuboring!",
         "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq/fayl yuboring:",
         "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol, fayl (.pdf/.docx) yoki bilet rasmini yuboring!",
         "mode_answer": "💡 To'liq javob",
@@ -221,6 +224,7 @@ UI = {
     "en": {
         "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, photo, or <b>file (.pdf, .docx, .txt)</b>.",
         "welcome_trial": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Welcome bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, photo, or <b>file (.pdf, .docx)</b>:",
+        "welcome_back": "👋 Welcome back to <b>Ustod-AI</b>! Your settings are saved — send any question, photo, or file!",
         "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question / file:",
         "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question, file (.pdf/.docx), or exam photo!",
         "mode_answer": "💡 Full Answer",
@@ -274,6 +278,7 @@ UI = {
     "zh": {
         "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音、考题照片或<b>文档 (.pdf, .docx, .txt)</b>。",
         "welcome_trial": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>新人专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题、照片或<b>文档 (.pdf, .docx)</b>：",
+        "welcome_back": "👋 欢迎回到 <b>Ustod-AI</b>！您的设置已保留，请直接发送题目、照片或文档！",
         "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目/文档：",
         "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题、文档 (.pdf/.docx) 或考题照片！",
         "mode_answer": "💡 完整解答",
@@ -347,7 +352,6 @@ def sb_headers():
     return h
 
 def sanitize_html(text: str) -> str:
-    """Экранирует случайные символы < и > в формулах/коде, сохраняя разрешённые теги Telegram."""
     allowed = ("b", "i", "u", "s", "code", "pre")
     placeholders = {}
     idx = 0
@@ -662,27 +666,22 @@ async def consume_quota(uid: int, user: dict) -> str:
 async def cmd_start(message: types.Message, command: CommandObject):
     uid = message.from_user.id
     user_state[uid] = None
-    user_cache.pop(uid, None)
     user, is_new = await get_user(uid)
+    lang = user.get("lang", "ru")
+    u = UI.get(lang, UI["ru"])
 
     ref_arg = (command.args or "").strip().lower()
-    trial_given = False
 
+    # Новый пользователь — выдаём 3 дня бесплатного PRO и показываем выбор языка
     if is_new:
         user["source"] = ref_arg[:30] if ref_arg else "organic"
         user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
-        trial_given = True
         await save_user(uid)
-    elif ref_arg == "insta" and user.get("source") != "insta":
-        user["source"] = "insta"
-        if not has_active_pro(user):
-            user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
-            trial_given = True
-        await save_user(uid)
+        await message.answer(u["welcome_trial"], parse_mode="HTML", reply_markup=lang_inline_kb())
+        return
 
-    u = UI.get(user["lang"], UI["ru"])
-    welcome_text = u["welcome_trial"] if trial_given else u["welcome"]
-    await message.answer(welcome_text, parse_mode="HTML", reply_markup=lang_inline_kb())
+    # Пользователь уже заходил раньше — НЕ сбрасываем его настройки и язык
+    await message.answer(u["welcome_back"], parse_mode="HTML", reply_markup=main_kb(lang))
 
 @dp.message(F.text.startswith("/vip"))
 async def cmd_vip(message: types.Message):
@@ -945,7 +944,6 @@ async def handle_photo(message: types.Message):
     if not await check_quota_or_paywall(message, user):
         return
 
-    # Всегда берём максимальное разрешение фото (photo[-1]), чтобы мелкий текст и формулы не размывались
     photo = message.photo[-1]
     caption = (message.caption or "").strip()
     cache_key = (photo.file_unique_id, user["lang"], user["mode"], user["faculty"], caption)
@@ -1004,4 +1002,14 @@ async def handle_voice(message: types.Message):
     try:
         file_info = await bot.get_file(message.voice.file_id)
         await bot.download_file(file_info.file_path, in_file)
-        with open(in_file, "rb")
+        with open(in_file, "rb") as af:
+            tr = await client.audio.transcriptions.create(
+                file=(in_file, af.read()),
+                model="whisper-large-v3-turbo"
+            )
+        text = tr.text.strip()
+        if text:
+            await process_text_query(message, text)
+    except Exception:
+        await message.answer(u["err"])
+    finally:
