@@ -11,6 +11,8 @@ from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, CommandObject
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 from openai import AsyncOpenAI
+from pypdf import PdfReader
+from docx import Document
 
 # === НАСТРОЙКИ БЕРУТСЯ ИЗ ENVIRONMENT НА RENDER ===
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
@@ -55,10 +57,10 @@ LANG_NAMES = {
 
 UI = {
     "ru": {
-        "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь любой билет, тест, голос или задачу:",
-        "welcome_trial": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Подарок активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь любой билет, тест или задачу:",
-        "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание:",
-        "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, конспект или фото билета!",
+        "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь текст, фото, голос или <b>файл с билетами (.pdf, .docx, .txt)</b>:",
+        "welcome_trial": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Подарок активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь билет, тест, фото или <b>файл (.pdf, .docx, .txt)</b>:",
+        "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание / файл:",
+        "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, файл (.pdf/.docx) или фото билета!",
         "mode_answer": "💡 Полный ответ",
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Экзаменатор",
@@ -67,7 +69,7 @@ UI = {
         "btn_lang": "🌐 Язык",
         "btn_wish": "💬 Пожелания",
         "btn_clear": "🗑️ Очистить",
-        "mode_switched": "Режим переключён: <b>{mode}</b>. Отправь тему, вопрос или фото!",
+        "mode_switched": "Режим переключён: <b>{mode}</b>. Отправь тему, файл или фото!",
         "cleared": "🧹 Контекст очищен. <b>Устод-AI</b> готов к новому предмету!",
         "choose_fac": "Выбери профильное направление:",
         "choose_lang": "Выбери язык объяснений:",
@@ -76,6 +78,9 @@ UI = {
         "fac_law": "⚖️ Право и экономика",
         "fac_hum": "📚 Гуманитарные и языки",
         "photo_wait": "🔍 Читаю скриншот и готовлю разбор...",
+        "doc_wait": "📄 Читаю файл и готовлю разбор...",
+        "doc_unsupported": "⚠️ Поддерживаются файлы форматов <b>.pdf</b>, <b>.docx</b> и <b>.txt</b> (до 15 МБ).",
+        "doc_empty": "⚠️ Не удалось извлечь текст из файла (возможно, внутри отсканированные картинки — отправь их как фото).",
         "receipt_checking": "🔍 Проверяю чек и сумму автоматически...",
         "receipt_duplicate": "⛔ <b>Этот чек уже был использован ранее!</b>\nПовторная отправка одного и того же скриншота запрещена.",
         "free_left_msg": "\n\n<i>🎁 Осталось бесплатных разборов: {n} из 3</i>",
@@ -101,15 +106,15 @@ UI = {
             "3️⃣ Сразу отправьте сюда <b>скриншот или фото чека</b>:"
         ),
         "receipt_sent": "⏳ Чек отправлен на ручную проверку. Обычно активация занимает 1–5 минут.",
-        "pro_activated": "🎉 <b>Тариф Устод-AI PRO активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты и тесты!",
+        "pro_activated": "🎉 <b>Тариф Устод-AI PRO активирован на {days} дн.!</b>\nУдачи на сессии — отправляй любые билеты, файлы и тесты!",
         "pro_rejected": "❌ Оплата по чеку не подтверждена или доступ отозван. Проверь перевод и отправь корректный скриншот.",
-        "err": "⚠️ Не удалось распознать изображение. Попробуй обрезать скриншот поближе к тексту вопроса и отправить снова!"
+        "err": "⚠️ Не удалось обработать запрос. Попробуй ещё раз через пару секунд!"
     },
     "tj": {
-        "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз ё <b>акси билетро</b> фирист.",
-        "welcome_trial": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет ё масъаларо фирист:",
-        "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супоришро фирист:",
-        "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол ё акси билетро фирист!",
+        "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз, акс ё <b>файл (.pdf, .docx, .txt)</b> фирист.",
+        "welcome_trial": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет, акс ё <b>файл (.pdf, .docx)</b> фирист:",
+        "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супориш/файлро фирист:",
+        "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол, файл (.pdf/.docx) ё акси билетро фирист!",
         "mode_answer": "💡 Ҷавоби пурра",
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Имтиҳонгир",
@@ -118,7 +123,7 @@ UI = {
         "btn_lang": "🌐 Забон",
         "btn_wish": "💬 Пешниҳодҳо",
         "btn_clear": "🗑️ Тоза кардан",
-        "mode_switched": "Реҷа: <b>{mode}</b>. Мавзӯъ ё аксро фирист!",
+        "mode_switched": "Реҷа: <b>{mode}</b>. Мавзӯъ, файл ё аксро фирист!",
         "cleared": "🧹 Таърих тоза шуд!",
         "choose_fac": "Самти касбиро интихоб кун:",
         "choose_lang": "Забони шарҳро интихоб кун:",
@@ -127,6 +132,9 @@ UI = {
         "fac_law": "⚖️ Ҳуқуқ ва иқтисод",
         "fac_hum": "📚 Илмҳои гуманитарӣ ва забонҳо",
         "photo_wait": "🔍 Аксро мехонам...",
+        "doc_wait": "📄 Файлро мехонам ва ҷавоб омода мекунам...",
+        "doc_unsupported": "⚠️ Танҳо файлҳои <b>.pdf</b>, <b>.docx</b> ва <b>.txt</b> қабул карда мешаванд.",
+        "doc_empty": "⚠️ Аз файл матн ёфт нашуд (агар дарунаш расм бошад, онро ҳамчун акс фиристед).",
         "receipt_checking": "🔍 Чек ва маблағро ба таври худкор месанҷам...",
         "receipt_duplicate": "⛔ <b>Ин чек аллакай истифода шудааст!</b>\nИстифодаи дубораи як скриншот манъ аст.",
         "free_left_msg": "\n\n<i>🎁 Ҳаллҳои ройгони боқимонда: {n} аз 3</i>",
@@ -153,13 +161,13 @@ UI = {
         "receipt_sent": "⏳ Чек барои санҷиш фиристода шуд! Фаъолсозӣ 1–5 дақиқа мегирад.",
         "pro_activated": "🎉 <b>Таърифаи Устод-AI PRO барои {days} рӯз фаъол шуд!</b>",
         "pro_rejected": "❌ Пардохт тасдиқ нашуд. Лутфан чеки дурустро фиристед.",
-        "err": "⚠️ Акс хонда нашуд. Лутфан скриншотро наздиктар ба матни савол бурида, дубора фиристед!"
+        "err": "⚠️ Хатогӣ рӯй дод. Лутфан дубора кӯшиш кунед!"
     },
     "uz": {
-        "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz yoki <b>bilet rasmini</b> yuboring.",
-        "welcome_trial": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet yoki masalani yuboring:",
-        "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq yuboring:",
-        "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol yoki bilet rasmini yuboring!",
+        "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz, rasm yoki <b>fayl (.pdf, .docx, .txt)</b> yuboring.",
+        "welcome_trial": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet, rasm yoki <b>fayl (.pdf, .docx)</b> yuboring:",
+        "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq/fayl yuboring:",
+        "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol, fayl (.pdf/.docx) yoki bilet rasmini yuboring!",
         "mode_answer": "💡 To'liq javob",
         "mode_cheat": "📝 Shpargalka",
         "mode_exam": "🎓 Imtihonchi",
@@ -168,7 +176,7 @@ UI = {
         "btn_lang": "🌐 Til",
         "btn_wish": "💬 Takliflar",
         "btn_clear": "🗑️ Tozalash",
-        "mode_switched": "Rejim: <b>{mode}</b>. Mavzu yoki rasm yuboring!",
+        "mode_switched": "Rejim: <b>{mode}</b>. Mavzu, fayl yoki rasm yuboring!",
         "cleared": "🧹 Suhbat tozalandi!",
         "choose_fac": "Mutaxassislik yo'nalishini tanlang:",
         "choose_lang": "Tushuntirish tilini tanlang:",
@@ -177,6 +185,9 @@ UI = {
         "fac_law": "⚖️ Huquq va iqtisodiyot",
         "fac_hum": "📚 Gumanitar fanlar va tillar",
         "photo_wait": "🔍 Rasmni o'qiyapman...",
+        "doc_wait": "📄 Faylni o'qib javob tayyorlayapman...",
+        "doc_unsupported": "⚠️ Faqat <b>.pdf</b>, <b>.docx</b> va <b>.txt</b> fayllar qo'llab-quvvatlanadi.",
+        "doc_empty": "⚠️ Fayldan matn topilmadi (agar ichida rasm bo'lsa, uni rasm sifatida yuboring).",
         "receipt_checking": "🔍 Chek va summa avtomatik tekshirilmoqda...",
         "receipt_duplicate": "⛔ <b>Bu chek avval ishlatilgan!</b>\nBir xil skrinshotni qayta yuborish taqiqlangan.",
         "free_left_msg": "\n\n<i>🎁 Qolgan bepul yechimlar: {n} / 3</i>",
@@ -203,13 +214,13 @@ UI = {
         "receipt_sent": "⏳ Chek tekshirishga yuborildi! 1–5 daqiqada faollashadi.",
         "pro_activated": "🎉 <b>Ustod-AI PRO tarifi {days} kunga faollashtirildi!</b>",
         "pro_rejected": "❌ To'lov tasdiqlanmadi. To'g'ri chek rasmini yuboring.",
-        "err": "⚠️ Rasm o'qilmadi. Savol matnini yaqinroq qilib kesib (obrezka), qayta yuboring!"
+        "err": "⚠️ Xatolik yuz berdi. Qayta urinib ko'ring!"
     },
     "en": {
-        "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, or <b>exam photo</b>.",
-        "welcome_trial": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Welcome bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, test, or problem:",
-        "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question:",
-        "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question or exam photo!",
+        "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, photo, or <b>file (.pdf, .docx, .txt)</b>.",
+        "welcome_trial": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Welcome bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, photo, or <b>file (.pdf, .docx)</b>:",
+        "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question / file:",
+        "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question, file (.pdf/.docx), or exam photo!",
         "mode_answer": "💡 Full Answer",
         "mode_cheat": "📝 Cheat Sheet",
         "mode_exam": "🎓 Examiner",
@@ -218,7 +229,7 @@ UI = {
         "btn_lang": "🌐 Language",
         "btn_wish": "💬 Feedback",
         "btn_clear": "🗑️ Clear",
-        "mode_switched": "Mode: <b>{mode}</b>. Send a topic or photo!",
+        "mode_switched": "Mode: <b>{mode}</b>. Send a topic, file, or photo!",
         "cleared": "🧹 Context cleared!",
         "choose_fac": "Choose your field of study:",
         "choose_lang": "Choose response language:",
@@ -227,6 +238,9 @@ UI = {
         "fac_law": "⚖️ Law & Economics",
         "fac_hum": "📚 Humanities & Languages",
         "photo_wait": "🔍 Reading image...",
+        "doc_wait": "📄 Reading document and preparing solution...",
+        "doc_unsupported": "⚠️ Supported file formats: <b>.pdf</b>, <b>.docx</b>, and <b>.txt</b> (up to 15 MB).",
+        "doc_empty": "⚠️ Could not extract text from this file (if it contains scanned images, send them as photos).",
         "receipt_checking": "🔍 Verifying receipt & exact amount...",
         "receipt_duplicate": "⛔ <b>This receipt has already been used!</b>\nReusing the same screenshot is not allowed.",
         "free_left_msg": "\n\n<i>🎁 Free solutions left: {n} of 3</i>",
@@ -253,13 +267,13 @@ UI = {
         "receipt_sent": "⏳ Receipt sent for manual review! Activation takes 1–5 minutes.",
         "pro_activated": "🎉 <b>Ustod-AI PRO activated for {days} days!</b>",
         "pro_rejected": "❌ Payment could not be verified. Please send a valid screenshot.",
-        "err": "⚠️ Could not read image. Please crop closer to the question text and send again!"
+        "err": "⚠️ Could not process request. Please try again!"
     },
     "zh": {
-        "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音或<b>考题照片</b>。",
-        "welcome_trial": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>新人专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题或照片：",
-        "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目：",
-        "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题或考题照片！",
+        "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音、考题照片或<b>文档 (.pdf, .docx, .txt)</b>。",
+        "welcome_trial": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>新人专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题、照片或<b>文档 (.pdf, .docx)</b>：",
+        "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目/文档：",
+        "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题、文档 (.pdf/.docx) 或考题照片！",
         "mode_answer": "💡 完整解答",
         "mode_cheat": "📝 速记小抄",
         "mode_exam": "🎓 模拟考官",
@@ -268,7 +282,7 @@ UI = {
         "btn_lang": "🌐 语言",
         "btn_wish": "💬 意见反馈",
         "btn_clear": "🗑️ 清空记录",
-        "mode_switched": "模式：<b>{mode}</b>。请发送题目或照片！",
+        "mode_switched": "模式：<b>{mode}</b>。请发送题目、文档或照片！",
         "cleared": "🧹 对话已清空！",
         "choose_fac": "请选择专业领域：",
         "choose_lang": "请选择讲解语言：",
@@ -277,6 +291,9 @@ UI = {
         "fac_law": "⚖️ 法律与经济",
         "fac_hum": "📚 人文与语言",
         "photo_wait": "🔍 正在识别图片...",
+        "doc_wait": "📄 正在读取文档并生成解答...",
+        "doc_unsupported": "⚠️ 仅支持 <b>.pdf</b>、<b>.docx</b> 和 <b>.txt</b> 格式文件（15MB以内）。",
+        "doc_empty": "⚠️ 无法从文档中提取文字（若为扫描图片请直接发送照片）。",
         "receipt_checking": "🔍 正在自动核验付款金额与凭证...",
         "receipt_duplicate": "⛔ <b>该付款凭证已被使用过！</b>\n禁止重复使用同一张截图。",
         "free_left_msg": "\n\n<i>🎁 剩余免费次数：{n} / 3</i>",
@@ -303,7 +320,7 @@ UI = {
         "receipt_sent": "⏳ 凭证已提交人工审核！通常1–5分钟内开通。",
         "pro_activated": "🎉 <b>Ustod-AI PRO 套餐已开通 {days} 天！</b>",
         "pro_rejected": "❌ 付款未通过核验，请发送正确的转账截图。",
-        "err": "⚠️ 无法识别图片，请将题目文字裁剪清晰后重新发送！"
+        "err": "⚠️ 处理失败，请稍后重试！"
     }
 }
 
@@ -461,6 +478,49 @@ async def verify_receipt_with_ai(b64_img: str, expected_amount: float) -> dict:
         logging.warning(f"AI receipt check err: {e}")
     return {"is_receipt": False, "amount_ok": False, "recipient_ok": False, "detected_amount": "?", "fingerprint": "", "summary": "AI parse failed"}
 
+def extract_text_from_file(path: str, ext: str) -> str:
+    text_parts = []
+    if ext == ".pdf":
+        reader = PdfReader(path)
+        for page in reader.pages[:25]:
+            t = page.extract_text() or ""
+            if t.strip():
+                text_parts.append(t.strip())
+    elif ext == ".docx":
+        doc = Document(path)
+        for p in doc.paragraphs:
+            if p.text.strip():
+                text_parts.append(p.text.strip())
+        for table in doc.tables:
+            for row in table.rows:
+                row_txt = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+                if row_txt:
+                    text_parts.append(row_txt)
+    elif ext == ".txt":
+        for enc in ("utf-8", "cp1251", "latin-1"):
+            try:
+                with open(path, "r", encoding=enc) as f:
+                    text_parts.append(f.read())
+                break
+            except Exception:
+                continue
+    return "\n".join(text_parts).strip()
+
+async def send_long_message(message: types.Message, text: str, parse_mode: str = "HTML"):
+    max_len = 4000
+    if len(text) <= max_len:
+        try:
+            await message.answer(text, parse_mode=parse_mode)
+        except Exception:
+            await message.answer(text)
+        return
+    chunks = [text[i:i + max_len] for i in range(0, len(text), max_len)]
+    for ch in chunks:
+        try:
+            await message.answer(ch, parse_mode=parse_mode)
+        except Exception:
+            await message.answer(ch)
+
 def has_active_pro(user: dict) -> bool:
     if ADMIN_ID and user.get("user_id") == ADMIN_ID:
         return True
@@ -521,11 +581,11 @@ def build_system_prompt(user: dict) -> str:
         f"Field of expertise: {fac_prompt}\n"
         f"Task mode: {mode_prompt}\n\n"
         f"ACCURACY & TRANSLATION PROTOCOL (CRITICAL):\n"
-        f"1. First, read and solve the problem internally in the ORIGINAL language of the image/text (e.g., Chinese, English, or Russian) to ensure 100% mathematical, logical, and academic accuracy.\n"
+        f"1. First, read and solve the problem internally in the ORIGINAL language of the image/document/text (e.g., Chinese, English, or Russian) to ensure 100% mathematical, logical, and academic accuracy.\n"
         f"2. Do NOT output your internal scratchpad. Output the final response strictly in {target_lang}.\n"
         f"3. When translating technical/academic terms into {target_lang} (especially Tajik or Uzbek), keep key international or original Chinese/English terms in parentheses (e.g., 'ҳадди функсия (极限 / limit)') so the student understands both the explanation in their native language and the exact term required by their foreign professor.\n"
         f"4. If target language is Uzbek, use standard Uzbek Latin script by default, unless the user wrote their text prompt in Uzbek Cyrillic.\n"
-        f"5. For multiple-choice tests, always state the exact option letter/number first (e.g., ✅ A / B), followed by a clear explanation in {target_lang}."
+        f"5. For multiple-choice tests or numbered exam tickets, always state the exact question number and option letter/number first (e.g., 1. ✅ A), followed by a clear explanation in {target_lang}."
     )
 
 async def ask_llm(messages: list, is_vision: bool = False) -> str:
@@ -541,7 +601,7 @@ async def ask_llm(messages: list, is_vision: bool = False) -> str:
                 model=m,
                 messages=messages,
                 temperature=0.3,
-                max_tokens=1400
+                max_tokens=1800
             )
             txt = (resp.choices[0].message.content or "").strip()
             if txt:
@@ -721,6 +781,57 @@ async def cb_set_fac(call: types.CallbackQuery):
     await call.message.answer(u["fac_set"].format(fac=u["fac_" + fac]), parse_mode="HTML", reply_markup=main_kb(user["lang"]))
     await call.answer()
 
+@dp.message(F.document)
+async def handle_document(message: types.Message):
+    uid = message.from_user.id
+    user, _ = await get_user(uid)
+    u = UI[user["lang"]]
+
+    if not await check_quota_or_paywall(message, user):
+        return
+
+    doc = message.document
+    fname = (doc.file_name or "file.txt").lower()
+    ext = os.path.splitext(fname)[1]
+    if ext not in (".pdf", ".docx", ".txt") or (doc.file_size and doc.file_size > 15 * 1024 * 1024):
+        await message.answer(u["doc_unsupported"], parse_mode="HTML")
+        return
+
+    wait_msg = await message.answer(u["doc_wait"])
+    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+
+    doc_path = f"doc_{uid}_{message.message_id}{ext}"
+    try:
+        file_info = await bot.get_file(doc.file_id)
+        await bot.download_file(file_info.file_path, doc_path)
+
+        extracted = await asyncio.to_thread(extract_text_from_file, doc_path, ext)
+        if not extracted or len(extracted.strip()) < 5:
+            await wait_msg.edit_text(u["doc_empty"])
+            return
+
+        # Ограничиваем объём текста до ~14 000 символов, чтобы уместиться в лимит токенов Groq
+        clipped = extracted[:14000]
+        user_task = message.caption or "Solve / summarize / answer all questions from this document clearly according to the current mode."
+        prompt_text = f"User instruction: {user_task}\n\nDocument content ({doc.file_name}):\n{clipped}"
+
+        reply = await ask_llm([
+            {"role": "system", "content": build_system_prompt(user)},
+            {"role": "user", "content": prompt_text}
+        ])
+        quota_note = await consume_quota(uid, user)
+        user["history"].append({"role": "user", "content": f"[File {doc.file_name}]: {user_task}"})
+        user["history"].append({"role": "assistant", "content": reply[:1500]})
+        await save_user(uid)
+        await wait_msg.delete()
+        await send_long_message(message, reply + quota_note, parse_mode="HTML")
+    except Exception as e:
+        logging.error(f"Doc err: {e}")
+        await wait_msg.edit_text(u["err"])
+    finally:
+        if os.path.exists(doc_path):
+            os.remove(doc_path)
+
 @dp.message(F.photo)
 async def handle_photo(message: types.Message):
     uid = message.from_user.id
@@ -842,10 +953,10 @@ async def handle_photo(message: types.Message):
         reply = await ask_llm(messages, is_vision=True)
         quota_note = await consume_quota(uid, user)
         user["history"].append({"role": "user", "content": f"[Photo task]: {caption}"})
-        user["history"].append({"role": "assistant", "content": reply})
+        user["history"].append({"role": "assistant", "content": reply[:1500]})
         await save_user(uid)
         await wait_msg.delete()
-        await message.answer(reply + quota_note, parse_mode="HTML")
+        await send_long_message(message, reply + quota_note, parse_mode="HTML")
     except Exception as e:
         logging.error(f"Photo err: {e}")
         await wait_msg.edit_text(u["err"])
@@ -927,52 +1038,4 @@ async def process_text_query(message: types.Message, text: str):
     if text == u["mode_cheat"]:
         user["mode"] = "cheat"
         await save_user(uid)
-        await message.answer(u["mode_switched"].format(mode=text), parse_mode="HTML")
-        return
-    if text == u["mode_exam"]:
-        user["mode"] = "exam"
-        await save_user(uid)
-        await message.answer(u["mode_switched"].format(mode=text), parse_mode="HTML")
-        return
-
-    if not await check_quota_or_paywall(message, user):
-        return
-
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-    user["history"].append({"role": "user", "content": text})
-    user["history"] = user["history"][-12:]
-
-    try:
-        reply = await ask_llm([
-            {"role": "system", "content": build_system_prompt(user)},
-            *user["history"]
-        ])
-        quota_note = await consume_quota(uid, user)
-        user["history"].append({"role": "assistant", "content": reply})
-        await save_user(uid)
-        await message.answer(reply + quota_note, parse_mode="HTML")
-    except Exception as e:
-        logging.error(f"Text err: {e}")
-        user["history"].pop()
-        await message.answer(u["err"])
-
-@dp.message(F.text)
-async def handle_text(message: types.Message):
-    await process_text_query(message, message.text)
-
-async def ping(request):
-    return web.Response(text="Ustod-AI v2.6 (3-Day Free Trial for All New Users) is running!")
-
-async def main():
-    app = web.Application()
-    app.router.add_get("/", ping)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    port = int(os.environ.get("PORT", 10000))
-    await web.TCPSite(runner, "0.0.0.0", port).start()
-
-    await bot.delete_webhook(drop_pending_updates=True)
-    await dp.start_polling(bot)
-
-if __name__ == "__main__":
-    asyncio.run(main())
+        await message.
