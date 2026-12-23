@@ -10,10 +10,11 @@ import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, CommandObject
-from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
 from openai import AsyncOpenAI
 from pypdf import PdfReader
 from docx import Document
+import edge_tts
 
 # === НАСТРОЙКИ БЕРУТСЯ ИЗ ENVIRONMENT НА RENDER ===
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
@@ -26,6 +27,7 @@ SBER_PHONE = "+7 965 609-96-60"
 OZON_PHONE = "+7 965 068-56-73"
 RECIPIENT_NAME = "Бабаханов С. С."
 DAILY_PRO_LIMIT = 40
+BOT_VERSION = "v3.5"
 # =================================================
 
 logging.basicConfig(level=logging.INFO)
@@ -39,6 +41,7 @@ client = AsyncOpenAI(
 
 user_cache = {}
 photo_cache = {}     # (file_unique_id, lang, mode, faculty, caption) -> reply
+last_topic_cache = {}  # uid -> последний вопрос/ответ для быстрой озвучки по кнопке
 user_state = {}      # 'feedback' | 'wait_receipt' | None
 pending_pay = {}     # uid -> {"days": int, "exact_amount": float, "price_str": str}
 daily_usage = {}     # (uid, "YYYY-MM-DD") -> count
@@ -57,21 +60,33 @@ LANG_NAMES = {
     "zh": "Chinese (Simplified 中文)"
 }
 
+TTS_VOICES = {
+    "ru": "ru-RU-DmitryNeural",
+    "uz": "uz-UZ-SardorNeural",
+    "en": "en-US-AndrewNeural",
+    "zh": "zh-CN-YunxiNeural",
+    "tj": "ru-RU-DmitryNeural"  # для таджикского озвучивается простым русским голосом наставника
+}
+
 UI = {
     "ru": {
         "welcome": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь текст, фото, голос или <b>файл с билетами (.pdf, .docx, .txt)</b>:",
         "welcome_trial": "Салом! Я <b>Устод-AI</b> — твой наставник для сессии и экзаменов.\n\n🎉 <b>Подарок активирован: 3 дня безлимитного PRO-доступа бесплатно!</b>\n1️⃣ Выбери язык объяснений:\n2️⃣ Отправь билет, тест, фото или <b>файл (.pdf, .docx, .txt)</b>:",
-        "welcome_back": "👋 С возвращением в <b>Устод-AI</b>! Твои настройки сохранены — отправляй вопрос, фото или файл!",
+        "welcome_back": "👋 С возвращением в <b>Устод-AI</b>! Твои настройки сохранены — отправляй вопрос, фото, голос или файл!",
         "lang_set": "✅ Язык установлен: <b>Русский</b>.\nВыбери своё направление или сразу отправь задание / файл:",
-        "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, файл (.pdf/.docx) или фото билета!",
+        "fac_set": "✅ Направление: <b>{fac}</b>.\nОтправь вопрос, голос, файл (.pdf/.docx) или фото билета!",
         "mode_answer": "💡 Полный ответ",
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Экзаменатор",
+        "btn_voice_mode": "🎙️ Голосовой ответ",
         "btn_faculty": "🏛️ Направление",
         "btn_pro": "⭐ Тарифы PRO",
         "btn_lang": "🌐 Язык",
         "btn_wish": "💬 Пожелания",
         "btn_clear": "🗑️ Очистить",
+        "inline_listen": "🎧 Послушать кратко простыми словами",
+        "voice_wait": "🎙️ Записываю короткое голосовое объяснение простым языком...",
+        "voice_ask_topic": "🎙️ Напиши или надиктуй тему/вопрос, который нужно объяснить коротко голосом!",
         "mode_switched": "Режим переключён: <b>{mode}</b>. Отправь тему, файл или фото!",
         "cleared": "🧹 Контекст очищен. <b>Устод-AI</b> готов к новому предмету!",
         "choose_fac": "Выбери профильное направление:",
@@ -116,17 +131,21 @@ UI = {
     "tj": {
         "welcome": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n1️⃣ Забонро интихоб кун:\n2️⃣ Савол, овоз, акс ё <b>файл (.pdf, .docx, .txt)</b> фирист.",
         "welcome_trial": "Салом! Ман <b>Устод-AI</b> — роҳнамои ту барои сессия ва имтиҳонҳо.\n\n🎉 <b>Тӯҳфа фаъол шуд: 3 рӯз дастрасии бемаҳдуди PRO ройгон!</b>\n1️⃣ Забонро интихоб кун:\n2️⃣ Ҳар гуна билет, акс ё <b>файл (.pdf, .docx)</b> фирист:",
-        "welcome_back": "👋 Хуш омадед ба <b>Устод-AI</b>! Танзимоти шумо нигоҳ дошта шудаанд — савол, акс ё файл фиристед!",
+        "welcome_back": "👋 Хуш омадед ба <b>Устод-AI</b>! Танзимоти шумо нигоҳ дошта шудаанд — савол, овоз, акс ё файл фиристед!",
         "lang_set": "✅ Забон: <b>Тоҷикӣ</b>.\nСамти таҳсилро интихоб кун ё супориш/файлро фирист:",
-        "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол, файл (.pdf/.docx) ё акси билетро фирист!",
+        "fac_set": "✅ Самт: <b>{fac}</b>.\nСавол, овоз, файл (.pdf/.docx) ё акси билетро фирист!",
         "mode_answer": "💡 Ҷавоби пурра",
         "mode_cheat": "📝 Шпаргалка",
         "mode_exam": "🎓 Имтиҳонгир",
+        "btn_voice_mode": "🎙️ Ҷавоби овозӣ",
         "btn_faculty": "🏛️ Самт",
         "btn_pro": "⭐ Таърифаҳои PRO",
         "btn_lang": "🌐 Забон",
         "btn_wish": "💬 Пешниҳодҳо",
         "btn_clear": "🗑️ Тоза кардан",
+        "inline_listen": "🎧 Гӯш кардани шарҳи кӯтоҳ ва осон",
+        "voice_wait": "🎙️ Шарҳи кӯтоҳи овозиро бо забони содда сабт мекунам...",
+        "voice_ask_topic": "🎙️ Мавзӯъ ё саволеро нависед ё бо овоз гӯед, ки кӯтоҳ фаҳмонам!",
         "mode_switched": "Реҷа: <b>{mode}</b>. Мавзӯъ, файл ё аксро фирист!",
         "cleared": "🧹 Таърих тоза шуд!",
         "choose_fac": "Самти касбиро интихоб кун:",
@@ -170,17 +189,21 @@ UI = {
     "uz": {
         "welcome": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n1️⃣ Tilni tanlang:\n2️⃣ Savol, ovoz, rasm yoki <b>fayl (.pdf, .docx, .txt)</b> yuboring.",
         "welcome_trial": "Salom! Men <b>Ustod-AI</b> — sessiya va imtihonlar uchun ustozingizman.\n\n🎉 <b>Bonus faollashdi: 3 kun cheksiz PRO bepul!</b>\n1️⃣ Tilni tanlang:\n2️⃣ Istalgan bilet, rasm yoki <b>fayl (.pdf, .docx)</b> yuboring:",
-        "welcome_back": "👋 <b>Ustod-AI</b> ga xush kelibsiz! Sozlamalaringiz saqlangan — savol, rasm yoki fayl yuboring!",
+        "welcome_back": "👋 <b>Ustod-AI</b> ga xush kelibsiz! Sozlamalaringiz saqlangan — savol, ovoz, rasm yoki fayl yuboring!",
         "lang_set": "✅ Til: <b>O'zbekcha</b>.\nYo'nalishni tanlang yoki topshiriq/fayl yuboring:",
-        "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol, fayl (.pdf/.docx) yoki bilet rasmini yuboring!",
+        "fac_set": "✅ Yo'nalish: <b>{fac}</b>.\nSavol, ovoz, fayl (.pdf/.docx) yoki bilet rasmini yuboring!",
         "mode_answer": "💡 To'liq javob",
         "mode_cheat": "📝 Shpargalka",
         "mode_exam": "🎓 Imtihonchi",
+        "btn_voice_mode": "🎙️ Ovozli javob",
         "btn_faculty": "🏛️ Yo'nalish",
         "btn_pro": "⭐ PRO Tariflar",
         "btn_lang": "🌐 Til",
         "btn_wish": "💬 Takliflar",
         "btn_clear": "🗑️ Tozalash",
+        "inline_listen": "🎧 Oddiy tilda qisqa ovozli tinglash",
+        "voice_wait": "🎙️ Oddiy va tushunarli tilda qisqa ovozli javob yozmoqdaman...",
+        "voice_ask_topic": "🎙️ Ovozli qisqa tushuntirish kerak bo'lgan mavzu yoki savolni yozing!",
         "mode_switched": "Rejim: <b>{mode}</b>. Mavzu, fayl yoki rasm yuboring!",
         "cleared": "🧹 Suhbat tozalandi!",
         "choose_fac": "Mutaxassislik yo'nalishini tanlang:",
@@ -224,17 +247,21 @@ UI = {
     "en": {
         "welcome": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n1️⃣ Choose your language:\n2️⃣ Send a question via text, voice, photo, or <b>file (.pdf, .docx, .txt)</b>.",
         "welcome_trial": "Hello! I am <b>Ustod-AI</b> — your exam mentor.\n\n🎉 <b>Welcome bonus activated: 3 days of unlimited PRO for free!</b>\n1️⃣ Choose your language:\n2️⃣ Send any exam ticket, photo, or <b>file (.pdf, .docx)</b>:",
-        "welcome_back": "👋 Welcome back to <b>Ustod-AI</b>! Your settings are saved — send any question, photo, or file!",
+        "welcome_back": "👋 Welcome back to <b>Ustod-AI</b>! Your settings are saved — send any question, voice, photo, or file!",
         "lang_set": "✅ Language: <b>English</b>.\nChoose your field or send your question / file:",
-        "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question, file (.pdf/.docx), or exam photo!",
+        "fac_set": "✅ Field: <b>{fac}</b>.\nSend your question, voice, file (.pdf/.docx), or exam photo!",
         "mode_answer": "💡 Full Answer",
         "mode_cheat": "📝 Cheat Sheet",
         "mode_exam": "🎓 Examiner",
+        "btn_voice_mode": "🎙️ Voice Answer",
         "btn_faculty": "🏛️ Field",
         "btn_pro": "⭐ PRO Plans",
         "btn_lang": "🌐 Language",
         "btn_wish": "💬 Feedback",
         "btn_clear": "🗑️ Clear",
+        "inline_listen": "🎧 Listen to simple short summary",
+        "voice_wait": "🎙️ Recording a short explanation in simple words...",
+        "voice_ask_topic": "🎙️ Send or speak a topic you want explained briefly by voice!",
         "mode_switched": "Mode: <b>{mode}</b>. Send a topic, file, or photo!",
         "cleared": "🧹 Context cleared!",
         "choose_fac": "Choose your field of study:",
@@ -278,17 +305,21 @@ UI = {
     "zh": {
         "welcome": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n1️⃣ 请选择语言：\n2️⃣ 发送文字、语音、考题照片或<b>文档 (.pdf, .docx, .txt)</b>。",
         "welcome_trial": "你好！我是 <b>Ustod-AI</b> 考试导师。\n\n🎉 <b>新人专属福利已激活：免费畅享3天无限 PRO 版！</b>\n1️⃣ 请选择语言：\n2️⃣ 发送任何考题、照片或<b>文档 (.pdf, .docx)</b>：",
-        "welcome_back": "👋 欢迎回到 <b>Ustod-AI</b>！您的设置已保留，请直接发送题目、照片或文档！",
+        "welcome_back": "👋 欢迎回到 <b>Ustod-AI</b>！您的设置已保留，请直接发送题目、语音、照片或文档！",
         "lang_set": "✅ 语言：<b>中文</b>。\n请选择专业方向或直接发送题目/文档：",
-        "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题、文档 (.pdf/.docx) 或考题照片！",
+        "fac_set": "✅ 方向：<b>{fac}</b>。\n请发送问题、语音、文档 (.pdf/.docx) 或考题照片！",
         "mode_answer": "💡 完整解答",
         "mode_cheat": "📝 速记小抄",
         "mode_exam": "🎓 模拟考官",
+        "btn_voice_mode": "🎙️ 语音解答",
         "btn_faculty": "🏛️ 专业方向",
         "btn_pro": "⭐ PRO 套餐",
         "btn_lang": "🌐 语言",
         "btn_wish": "💬 意见反馈",
         "btn_clear": "🗑️ 清空记录",
+        "inline_listen": "🎧 听取通俗简短的语音讲解",
+        "voice_wait": "🎙️ 正在用通俗易懂的语言录制简短语音讲解...",
+        "voice_ask_topic": "🎙️ 请发送或说出您想听简短语音讲解的题目或知识点！",
         "mode_switched": "模式：<b>{mode}</b>。请发送题目、文档或照片！",
         "cleared": "🧹 对话已清空！",
         "choose_fac": "请选择专业领域：",
@@ -341,7 +372,8 @@ FACULTY_PROMPTS = {
 MODE_PROMPTS = {
     "answer": "Give a complete, structured, high-scoring university exam answer: 1) Core definition/thesis, 2) Step-by-step explanation or solution, 3) Key takeaway for the professor.",
     "cheat": "Create a compact ultra-clear cheat sheet (шпаргалка) for quick memorization before an exam: bullet points, key terms, formulas, and a 3-sentence summary.",
-    "exam": "Act as a strict yet supportive university professor. Ask 1–2 targeted exam questions on the user's topic, evaluate their answer, point out gaps, and give a grade (1-5)."
+    "exam": "Act as a strict yet supportive university professor. Ask 1–2 targeted exam questions on the user's topic, evaluate their answer, point out gaps, and give a grade (1-5).",
+    "voice": "Explain the core essence of the topic in 3–5 short, super simple everyday sentences as if talking to a friend before an exam. NO bullet points, NO markdown symbols, NO raw code or complex symbols — write natural spoken language only."
 }
 
 def sb_headers():
@@ -369,6 +401,59 @@ def sanitize_html(text: str) -> str:
     for k, v in placeholders.items():
         temp = temp.replace(k, v)
     return temp
+
+def clean_for_speech(text: str) -> str:
+    """Очищает текст от HTML, звёздочек и спецсимволов для чистого произношения голосом."""
+    no_tags = re.sub(r"<[^>]+>", " ", text)
+    no_md = re.sub(r"[#*_`~|•✅🎓💡📝⚡🔥👑🎁]+", " ", no_tags)
+    no_spaces = re.sub(r"\s+", " ", no_md).strip()
+    return no_spaces[:750]
+
+async def generate_and_send_voice(chat_id: int, uid: int, lang: str, topic_or_answer: str, caption_note: str = ""):
+    voice_lang = "ru" if lang == "tj" else lang
+    tts_lang_name = "Russian (простым разговорным русским языком)" if lang == "tj" else LANG_NAMES.get(lang, "Russian")
+    voice_name = TTS_VOICES.get(voice_lang, "ru-RU-DmitryNeural")
+
+    spoken_prompt = (
+        f"You are Ustod-AI, a friendly tutor explaining a topic out loud to a student right before an exam. "
+        f"Explain the core meaning of the following question/answer in {tts_lang_name} using 3 to 5 short, crystal-clear, everyday sentences (around 60–90 words total). "
+        f"Use very simple words, natural spoken rhythm, and NO bullet points, NO formatting tags, NO math symbols that sound awkward when read aloud. "
+        f"Start directly with the explanation."
+    )
+    spoken_text = await ask_llm([
+        {"role": "system", "content": spoken_prompt},
+        {"role": "user", "content": topic_or_answer[:2500]}
+    ])
+    speech_ready = clean_for_speech(spoken_text)
+
+    ogg_path = f"tts_{uid}_{random.randint(1000, 9999)}.mp3"
+    try:
+        communicate = edge_tts.Communicate(speech_ready, voice_name, rate="+5%")
+        await communicate.save(ogg_path)
+        voice_file = FSInputFile(ogg_path)
+        await bot.send_voice(
+            chat_id=chat_id,
+            voice=voice_file,
+            caption=caption_note[:1000] if caption_note else None,
+            parse_mode="HTML" if caption_note else None
+        )
+    finally:
+        if os.path.exists(ogg_path):
+            os.remove(ogg_path)
+
+async def get_all_user_ids() -> list[int]:
+    if not SUPABASE_KEY.strip():
+        return list(user_cache.keys())
+    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/student_users?select=user_id"
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(url, headers=sb_headers(), timeout=10) as r:
+                if r.status == 200:
+                    rows = await r.json()
+                    return [int(row["user_id"]) for row in rows if row.get("user_id")]
+    except Exception as e:
+        logging.error(f"Fetch all users err: {e}")
+    return list(user_cache.keys())
 
 async def get_user(uid: int) -> tuple[dict, bool]:
     if uid in user_cache:
@@ -532,16 +617,23 @@ def extract_text_from_file(path: str, ext: str) -> str:
                 continue
     return "\n".join(text_parts).strip()
 
-async def send_long_message(message: types.Message, text: str):
+def listen_inline_kb(lang: str):
+    u = UI.get(lang, UI["ru"])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=u["inline_listen"], callback_data="listen_last")]
+    ])
+
+async def send_long_message(message: types.Message, text: str, with_listen_btn: bool = False, lang: str = "ru"):
     clean = sanitize_html(text)
     max_len = 4000
     chunks = [clean[i:i + max_len] for i in range(0, len(clean), max_len)]
-    for ch in chunks:
+    for idx, ch in enumerate(chunks):
+        kb = listen_inline_kb(lang) if (with_listen_btn and idx == len(chunks) - 1) else None
         try:
-            await message.answer(ch, parse_mode="HTML")
+            await message.answer(ch, parse_mode="HTML", reply_markup=kb)
         except Exception:
             plain = re.sub(r"<[^>]+>", "", ch)
-            await message.answer(plain)
+            await message.answer(plain, reply_markup=kb)
 
 def has_active_pro(user: dict) -> bool:
     if ADMIN_ID and user.get("user_id") == ADMIN_ID:
@@ -560,9 +652,9 @@ def main_kb(lang: str):
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=u["mode_answer"]), KeyboardButton(text=u["mode_cheat"])],
-            [KeyboardButton(text=u["mode_exam"]), KeyboardButton(text=u["btn_faculty"])],
-            [KeyboardButton(text=u["btn_pro"]), KeyboardButton(text=u["btn_wish"])],
-            [KeyboardButton(text=u["btn_lang"]), KeyboardButton(text=u["btn_clear"])]
+            [KeyboardButton(text=u["mode_exam"]), KeyboardButton(text=u["btn_voice_mode"])],
+            [KeyboardButton(text=u["btn_faculty"]), KeyboardButton(text=u["btn_pro"])],
+            [KeyboardButton(text=u["btn_lang"]), KeyboardButton(text=u["btn_wish"]), KeyboardButton(text=u["btn_clear"])]
         ],
         resize_keyboard=True
     )
@@ -672,7 +764,6 @@ async def cmd_start(message: types.Message, command: CommandObject):
 
     ref_arg = (command.args or "").strip().lower()
 
-    # Новый пользователь — выдаём 3 дня бесплатного PRO и показываем выбор языка
     if is_new:
         user["source"] = ref_arg[:30] if ref_arg else "organic"
         user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
@@ -680,7 +771,6 @@ async def cmd_start(message: types.Message, command: CommandObject):
         await message.answer(u["welcome_trial"], parse_mode="HTML", reply_markup=lang_inline_kb())
         return
 
-    # Пользователь уже заходил раньше — НЕ сбрасываем его настройки и язык
     await message.answer(u["welcome_back"], parse_mode="HTML", reply_markup=main_kb(lang))
 
 @dp.message(F.text.startswith("/vip"))
@@ -700,6 +790,73 @@ async def cmd_vip(message: types.Message):
         await bot.send_message(target_uid, UI[target_user["lang"]]["pro_activated"].format(days=365), parse_mode="HTML")
     except Exception:
         pass
+
+@dp.message(F.text.startswith("/test_broadcast"))
+async def cmd_test_broadcast(message: types.Message):
+    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+        return
+    raw_text = message.text.replace("/test_broadcast", "", 1).strip()
+    if not raw_text:
+        await message.answer("Напишите текст после команды, например:\n<code>/test_broadcast 🚀 Обновление бота!</code>", parse_mode="HTML")
+        return
+    await message.answer("👀 <b>Предпросмотр рассылки (видите только вы):</b>", parse_mode="HTML")
+    await send_long_message(message, raw_text)
+
+@dp.message(F.text.startswith("/broadcast"))
+async def cmd_broadcast(message: types.Message):
+    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+        return
+    raw_text = message.text.replace("/broadcast", "", 1).strip()
+    if not raw_text:
+        await message.answer("Напишите текст после команды, например:\n<code>/broadcast 🚀 Вышло новое обновление!</code>", parse_mode="HTML")
+        return
+
+    user_ids = await get_all_user_ids()
+    if not user_ids:
+        await message.answer("⚠️ В базе пока нет пользователей для рассылки.")
+        return
+
+    status_msg = await message.answer(f"📣 Начинаю рассылку по <b>{len(user_ids)}</b> пользователям...", parse_mode="HTML")
+    clean_text = sanitize_html(raw_text)
+    sent_ok = 0
+    failed = 0
+
+    for target_id in user_ids:
+        try:
+            await bot.send_message(target_id, clean_text, parse_mode="HTML")
+            sent_ok += 1
+        except Exception:
+            failed += 1
+        await asyncio.sleep(0.05)
+
+    await status_msg.edit_text(
+        f"✅ <b>Рассылка об обновлении завершена!</b>\n\n"
+        f"📩 Доставлено: <b>{sent_ok}</b>\n"
+        f"🚫 Недоступно (заблокировали бота): <b>{failed}</b>",
+        parse_mode="HTML"
+    )
+
+@dp.callback_query(F.data == "listen_last")
+async def cb_listen_last(call: types.CallbackQuery):
+    uid = call.from_user.id
+    user, _ = await get_user(uid)
+    lang = user["lang"]
+    u = UI[lang]
+
+    topic = last_topic_cache.get(uid)
+    if not topic:
+        await call.answer(u["voice_ask_topic"], show_alert=True)
+        return
+
+    await call.answer("🎙️ Готовлю аудио...")
+    wait_msg = await call.message.answer(u["voice_wait"])
+    await bot.send_chat_action(chat_id=call.message.chat.id, action="record_voice")
+    try:
+        await generate_and_send_voice(call.message.chat.id, uid, lang, topic)
+        await wait_msg.delete()
+    except Exception as e:
+        logging.error(f"TTS callback err: {e}")
+        await wait_msg.edit_text(u["err"])
 
 @dp.callback_query(F.data.startswith("plan_"))
 async def cb_choose_plan(call: types.CallbackQuery):
@@ -805,211 +962,4 @@ async def handle_document(message: types.Message):
     user, _ = await get_user(uid)
     u = UI[user["lang"]]
 
-    if not await check_quota_or_paywall(message, user):
-        return
-
-    doc = message.document
-    fname = (doc.file_name or "file.txt").lower()
-    ext = os.path.splitext(fname)[1]
-    if ext not in (".pdf", ".docx", ".txt") or (doc.file_size and doc.file_size > 15 * 1024 * 1024):
-        await message.answer(u["doc_unsupported"], parse_mode="HTML")
-        return
-
-    wait_msg = await message.answer(u["doc_wait"])
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-
-    doc_path = f"doc_{uid}_{message.message_id}{ext}"
-    try:
-        file_info = await bot.get_file(doc.file_id)
-        await bot.download_file(file_info.file_path, doc_path)
-
-        extracted = await asyncio.to_thread(extract_text_from_file, doc_path, ext)
-        if not extracted or len(extracted.strip()) < 5:
-            await wait_msg.edit_text(u["doc_empty"])
-            return
-
-        clipped = extracted[:14000]
-        user_task = message.caption or "Solve / summarize / answer all questions from this document clearly according to the current mode."
-        prompt_text = f"User instruction: {user_task}\n\nDocument content ({doc.file_name}):\n{clipped}"
-
-        reply = await ask_llm([
-            {"role": "system", "content": build_system_prompt(user)},
-            {"role": "user", "content": prompt_text}
-        ])
-        quota_note = await consume_quota(uid, user)
-        user["history"].append({"role": "user", "content": f"[File {doc.file_name}]: {user_task}"})
-        user["history"].append({"role": "assistant", "content": reply[:1500]})
-        await save_user(uid)
-        await wait_msg.delete()
-        await send_long_message(message, reply + quota_note)
-    except Exception as e:
-        logging.error(f"Doc err: {e}")
-        await wait_msg.edit_text(u["err"])
-    finally:
-        if os.path.exists(doc_path):
-            os.remove(doc_path)
-
-@dp.message(F.photo)
-async def handle_photo(message: types.Message):
-    uid = message.from_user.id
-    user, _ = await get_user(uid)
-    u = UI[user["lang"]]
-
-    if user_state.get(uid) == "wait_receipt":
-        user_state[uid] = None
-        pay_info = pending_pay.get(uid, {"days": 30, "exact_amount": 349.00, "price_str": "349.00 ₽"})
-        days = pay_info["days"]
-        expected_amount = pay_info["exact_amount"]
-
-        photo = message.photo[-1]
-        file_uid = photo.file_unique_id
-
-        if await is_receipt_duplicate(file_uid, ""):
-            await message.answer(u["receipt_duplicate"], parse_mode="HTML")
-            return
-
-        check_msg = await message.answer(u["receipt_checking"])
-        rcp_path = f"rcp_{uid}_{message.message_id}.jpg"
-        try:
-            file_info = await bot.get_file(photo.file_id)
-            await bot.download_file(file_info.file_path, rcp_path)
-            with open(rcp_path, "rb") as f:
-                b64_rcp = base64.b64encode(f.read()).decode("utf-8")
-
-            ai_res = await verify_receipt_with_ai(b64_rcp, expected_amount)
-            fp = str(ai_res.get("fingerprint", "")).strip()
-
-            if fp and await is_receipt_duplicate(file_uid, fp):
-                await check_msg.edit_text(u["receipt_duplicate"], parse_mode="HTML")
-                return
-
-            await register_receipt(uid, file_uid, fp, days, pay_info["price_str"])
-
-            auto_approved = (
-                ai_res.get("is_receipt") is True
-                and ai_res.get("amount_ok") is True
-                and ai_res.get("recipient_ok") is True
-            )
-
-            uname = f"@{message.from_user.username}" if message.from_user.username else str(uid)
-            if auto_approved:
-                user["pro_until"] = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
-                await save_user(uid)
-                await check_msg.edit_text(u["pro_activated"].format(days=days), parse_mode="HTML")
-
-                if ADMIN_ID:
-                    rev_kb = InlineKeyboardMarkup(inline_keyboard=[
-                        [InlineKeyboardButton(text="❌ Отозвать доступ (если ошибка)", callback_data=f"reject_{uid}")]
-                    ])
-                    await bot.send_photo(
-                        chat_id=ADMIN_ID,
-                        photo=photo.file_id,
-                        caption=(
-                            f"🤖✅ <b>АВТО-ОПЛАТА ПОДТВЕРЖДЕНА ИИ!</b>\n"
-                            f"Студент: {uname} (ID: <code>{uid}</code>)\n"
-                            f"Тариф: <b>{days} дн. ({pay_info['price_str']})</b>\n"
-                            f"Отпечаток: <code>{fp}</code>"
-                        ),
-                        parse_mode="HTML",
-                        reply_markup=rev_kb
-                    )
-            else:
-                await check_msg.edit_text(u["receipt_sent"])
-                if ADMIN_ID:
-                    admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-                        [
-                            InlineKeyboardButton(text="✅ 7 дн", callback_data=f"approve_{uid}_7"),
-                            InlineKeyboardButton(text="✅ 30 дн", callback_data=f"approve_{uid}_30"),
-                            InlineKeyboardButton(text="✅ 365 дн", callback_data=f"approve_{uid}_365")
-                        ],
-                        [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject_{uid}")]
-                    ])
-                    await bot.send_photo(
-                        chat_id=ADMIN_ID,
-                        photo=photo.file_id,
-                        caption=(
-                            f"💳 <b>Чек на ручную проверку ({RECIPIENT_NAME})</b>\n"
-                            f"Студент: {uname} (ID: <code>{uid}</code>)\n"
-                            f"Ожидалось: <b>{pay_info['price_str']}</b> | Найдено: <b>{ai_res.get('detected_amount', '?')}</b>\n"
-                            f"Комментарий ИИ: <i>{ai_res.get('summary', '')}</i>"
-                        ),
-                        parse_mode="HTML",
-                        reply_markup=admin_kb
-                    )
-        finally:
-            if os.path.exists(rcp_path):
-                os.remove(rcp_path)
-        return
-
-    if not await check_quota_or_paywall(message, user):
-        return
-
-    photo = message.photo[-1]
-    caption = (message.caption or "").strip()
-    cache_key = (photo.file_unique_id, user["lang"], user["mode"], user["faculty"], caption)
-
-    if cache_key in photo_cache:
-        quota_note = await consume_quota(uid, user)
-        await send_long_message(message, photo_cache[cache_key] + quota_note)
-        return
-
-    wait_msg = await message.answer(u["photo_wait"])
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-
-    img_path = f"exam_{uid}_{message.message_id}.jpg"
-    try:
-        file_info = await bot.get_file(photo.file_id)
-        await bot.download_file(file_info.file_path, img_path)
-
-        with open(img_path, "rb") as f:
-            b64_img = base64.b64encode(f.read()).decode("utf-8")
-
-        prompt_caption = caption or "Read every question, formula, and option in this image carefully, solve from scratch, and give the exact correct answers with clear explanations."
-        messages = [
-            {"role": "system", "content": build_system_prompt(user)},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt_caption},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"}}
-                ]
-            }
-        ]
-        reply = await ask_llm(messages, is_vision=True)
-        photo_cache[cache_key] = reply
-
-        quota_note = await consume_quota(uid, user)
-        user["history"].append({"role": "user", "content": f"[Photo task]: {prompt_caption}"})
-        user["history"].append({"role": "assistant", "content": reply[:1500]})
-        await save_user(uid)
-        await wait_msg.delete()
-        await send_long_message(message, reply + quota_note)
-    except Exception as e:
-        logging.error(f"Photo err: {e}")
-        await wait_msg.edit_text(u["err"])
-    finally:
-        if os.path.exists(img_path):
-            os.remove(img_path)
-
-@dp.message(F.voice)
-async def handle_voice(message: types.Message):
-    uid = message.from_user.id
-    user, _ = await get_user(uid)
-    u = UI[user["lang"]]
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-
-    in_file = f"v_{uid}_{message.message_id}.ogg"
-    try:
-        file_info = await bot.get_file(message.voice.file_id)
-        await bot.download_file(file_info.file_path, in_file)
-        with open(in_file, "rb") as af:
-            tr = await client.audio.transcriptions.create(
-                file=(in_file, af.read()),
-                model="whisper-large-v3-turbo"
-            )
-        text = tr.text.strip()
-        if text:
-            await process_text_query(message, text)
-    except Exception:
-        await message.answer(u["err"])
-    finally:
+    if not await
